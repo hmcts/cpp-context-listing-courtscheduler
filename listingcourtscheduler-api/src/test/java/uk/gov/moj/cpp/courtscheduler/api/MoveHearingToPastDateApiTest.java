@@ -79,7 +79,7 @@ class MoveHearingToPastDateApiTest {
 
     @BeforeEach
     void setUp() {
-        api = new CourtSchedulerApi(new ObjectMapper(), request, null, null, null, null, null, null, null, null,
+        api = new CourtSchedulerApi(new ObjectMapper(), request, null, null, null, null, null, null, null, null, null,
                 null, slotsUpdateService, null, new HearingSlotsApiValidator(), null, null, null, null, null, null);
         lenient().when(request.getContentType()).thenReturn(MOVE_MT);
     }
