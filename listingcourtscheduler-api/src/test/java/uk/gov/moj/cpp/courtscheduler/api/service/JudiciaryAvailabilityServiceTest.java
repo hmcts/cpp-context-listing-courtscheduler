@@ -49,6 +49,8 @@ class JudiciaryAvailabilityServiceTest {
 
     private static final String JUDGE = "Judge";
     private static final String HOUSE = "house";
+    private static final LocalDate MONDAY_5_JAN = LocalDate.of(2026, 1, 5);
+    private static final LocalDate MONDAY_12_JAN = LocalDate.of(2026, 1, 12);
 
 
     @Mock
@@ -1198,23 +1200,129 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
-    void findAvailableJudiciaryIdsFromListKeepsAllWhenNoRulesLoaded() {
-        when(repository.findRulesByDateRangeAndJudiciaryIds(
-                LocalDate.of(2026, 1, 1),
-                LocalDate.of(2026, 1, 31),
-                HOUSE,
-                Arrays.asList("a", "b")))
-                .thenReturn(Collections.emptyList());
+    void findAvailableJudiciaryIdsFromListReturnsNoneWhenNoRulesLoadedForDates() {
+        final List<String> out = availableAmong(Arrays.asList("a", "b"), Collections.emptyList(), false,
+                new DateSessionType(MONDAY_5_JAN, null));
 
-        final List<String> out = service.findAvailableJudiciaryIdsFromList(
-                Arrays.asList("a", "b"),
-                LocalDate.of(2026, 1, 1),
-                LocalDate.of(2026, 1, 31),
-                HOUSE,
-                Collections.singletonList(new DateSessionType(LocalDate.of(2026, 1, 5), null)),
-                false);
+        assertTrue(out.isEmpty());
+    }
 
-        assertThat(out, is(Arrays.asList("a", "b")));
+    @Test
+    void findAvailableJudiciaryIdsFromListReturnsNoneWhenNoRulesLoadedForSession() {
+        final List<String> out = availableAmong(Arrays.asList("a", "b"), Collections.emptyList(), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListKeepsOnlyTheJudgeWhoseRuleCoversTheSession() {
+        final JudiciaryAvailabilityRule coveringRule = createRule("withRule", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        coveringRule.setSessionType(SessionType.AM);
+
+        final List<String> out = availableAmong(Arrays.asList("withoutRule", "withRule"), Collections.singletonList(coveringRule), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM));
+
+        assertThat(out, is(Collections.singletonList("withRule")));
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListExcludesWhenRulesDoNotCoverOneOfTheSessionDates() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule firstWeekOnly = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 8), List.of(AvailabilityDayOfWeek.MONDAY));
+        firstWeekOnly.setSessionType(SessionType.AM);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(firstWeekOnly), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM),
+                new DateSessionType(MONDAY_12_JAN, SessionType.AM));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListExcludesWhenRulesDoNotCoverOneOfTheDates() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule firstWeekOnly = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 8), List.of(AvailabilityDayOfWeek.MONDAY));
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(firstWeekOnly), false,
+                new DateSessionType(MONDAY_5_JAN, null),
+                new DateSessionType(MONDAY_12_JAN, null));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListKeepsWhenRulesCoverEverySessionDate() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule wholeMonth = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        wholeMonth.setSessionType(SessionType.AM);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(wholeMonth), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM),
+                new DateSessionType(MONDAY_12_JAN, SessionType.AM));
+
+        assertThat(out, is(Collections.singletonList(jid)));
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListExcludesWhenTheWeekdayIsNotARepeatDay() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule tuesdays = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.TUESDAY));
+        tuesdays.setSessionType(SessionType.AM);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(tuesdays), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListExcludesWhenTheDateIsMarkedUnavailable() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule mondays = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        mondays.setSessionType(SessionType.AM);
+        createUnavailableRule(mondays, MONDAY_5_JAN, MONDAY_5_JAN);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(mondays), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListExcludesWhenOneOfTwoRulesOnTheDateMarksItUnavailable() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule morningRule = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        morningRule.setSessionType(SessionType.AM);
+        final JudiciaryAvailabilityRule allDayRuleWithLeave = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        allDayRuleWithLeave.setSessionType(SessionType.AD);
+        createUnavailableRule(allDayRuleWithLeave, MONDAY_5_JAN, MONDAY_5_JAN);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Arrays.asList(morningRule, allDayRuleWithLeave), true,
+                new DateSessionType(MONDAY_5_JAN, SessionType.AM));
+
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    void findAvailableJudiciaryIdsFromListIgnoresTheRuleSessionTypeWhenOnlyDatesAreGiven() {
+        final String jid = "j1";
+        final JudiciaryAvailabilityRule afternoons = createRule(jid, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), List.of(AvailabilityDayOfWeek.MONDAY));
+        afternoons.setSessionType(SessionType.PM);
+
+        final List<String> out = availableAmong(Collections.singletonList(jid), Collections.singletonList(afternoons), false,
+                new DateSessionType(MONDAY_5_JAN, null));
+
+        assertThat(out, is(Collections.singletonList(jid)));
+    }
+
+    private List<String> availableAmong(final List<String> candidateIds, final List<JudiciaryAvailabilityRule> rules,
+                                        final boolean matchSessionType, final DateSessionType... slots) {
+        final LocalDate rangeStart = Arrays.stream(slots).map(DateSessionType::date).min(LocalDate::compareTo).orElseThrow();
+        final LocalDate rangeEnd = Arrays.stream(slots).map(DateSessionType::date).max(LocalDate::compareTo).orElseThrow();
+        when(repository.findRulesByDateRangeAndJudiciaryIds(rangeStart, rangeEnd, HOUSE, candidateIds)).thenReturn(rules);
+
+        return service.findAvailableJudiciaryIdsFromList(candidateIds, rangeStart, rangeEnd, HOUSE, Arrays.asList(slots), matchSessionType);
     }
 
     @Test
