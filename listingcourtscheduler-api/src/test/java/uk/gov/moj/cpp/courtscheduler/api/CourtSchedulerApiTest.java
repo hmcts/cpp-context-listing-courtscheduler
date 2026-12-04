@@ -424,7 +424,7 @@ class CourtSchedulerApiTest {
     // -----------------------------------------------------------------------
 
     @Test
-    void getCourtschedulesByIds_shouldReturnCourtRoomForDraftSessions() {
+    void shouldReturnCourtRoomForDraftSessionsWhenSearchingByIds() {
         final CourtSchedule draft = new CourtSchedule()
                 .courtScheduleId(COURT_SCHEDULE_ID_1)
                 .draft(true)
