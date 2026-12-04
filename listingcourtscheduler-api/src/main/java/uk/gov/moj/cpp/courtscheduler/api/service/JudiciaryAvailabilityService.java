@@ -198,7 +198,8 @@ public class JudiciaryAvailabilityService {
 
     /**
      * From refdata search candidates, returns IDs that are available for every required slot.
-     * Judiciaries with no overlapping rules in range are treated as available.
+     * A judiciary is available for a slot only when a rule at the court house covers it, so a
+     * judiciary with no rules, or with no rule on one of the slot dates, is not returned.
      */
     public List<String> findAvailableJudiciaryIdsFromList(
             final List<String> candidateJudiciaryIds,
@@ -224,7 +225,7 @@ public class JudiciaryAvailabilityService {
         final List<String> available = new ArrayList<>();
         for (final String judiciaryId : candidateJudiciaryIds) {
             final List<JudiciaryAvailabilityRule> mine = byJudiciary.getOrDefault(judiciaryId, List.of());
-            if (mine.isEmpty() || isAvailableForAllSchedules(mine, requiredSlots, matchSessionType)) {
+            if (isAvailableForAllSchedules(mine, requiredSlots, matchSessionType)) {
                 available.add(judiciaryId);
             }
         }
@@ -254,7 +255,7 @@ public class JudiciaryAvailabilityService {
                 .toList();
 
         if (rulesOnDate.isEmpty()) {
-            return true;
+            return false;
         }
 
         final List<JudiciaryAvailabilityRule> applicable;
