@@ -1234,7 +1234,7 @@ components:
         courtSchedules:
           type: array
           default: []
-          items: { $ref: '#/components/schemas/CourtScheduleRoomGroup' }
+          items: { $ref: '#/components/schemas/CourtSchedule' }
 
     AssignJudiciariesRequest:
       type: object

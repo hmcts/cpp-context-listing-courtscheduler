@@ -37,7 +37,6 @@ import uk.gov.moj.cpp.courtscheduler.api.converter.ListHearingSlotConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.MiFilterCriteriaRequestParamConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.ProvisionalSlotConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.ValidateSessionAvailabilityRequestParamConverter;
-import uk.gov.moj.cpp.courtscheduler.api.service.CourtScheduleRoomSanitiser;
 import uk.gov.moj.cpp.courtscheduler.api.service.rota.helper.ChangeJudiciaryForHearingsHelper;
 import uk.gov.moj.cpp.courtscheduler.api.service.MiService;
 import uk.gov.moj.cpp.courtscheduler.api.service.ProvisionalBookingService;
@@ -345,11 +344,12 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
                         .filter(s -> !s.isEmpty())
                         .toList();
 
+        // Draft sessions keep their courtRoomId here: callers of the by-id lookup need the room the
+        // session was created against. (Slot search/update responses still strip it.)
         final List<CourtSchedule> courtSchedules = sessionsService.getCourtSchedulesByIdsEnriched(ids);
-        CourtScheduleRoomSanitiser.stripCourtRoomFromDraftSessions(courtSchedules);
 
         final CourtschedulerSearchCourtSchedulesByIdResponse body =
-                new CourtschedulerSearchCourtSchedulesByIdResponse().courtSchedules(groupByCourtRoom(courtSchedules));
+                new CourtschedulerSearchCourtSchedulesByIdResponse().courtSchedules(courtSchedules);
         return ResponseEntity.ok(body);
     }
 

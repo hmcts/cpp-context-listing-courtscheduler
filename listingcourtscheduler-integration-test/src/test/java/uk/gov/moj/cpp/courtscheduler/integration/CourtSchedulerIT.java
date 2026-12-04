@@ -61,6 +61,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -2068,8 +2069,7 @@ class CourtSchedulerIT extends AbstractIT {
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
 
-        final JsonObject courtRoomJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
-        final JsonObject courtSessionJson = courtRoomJson.getJsonArray(SESSIONS).getJsonObject(0);
+        final JsonObject courtSessionJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
 
         assertThat(courtSessionJson.getString(COURT_SCHEDULE_ID_5), is(courtSchedule.getCourtScheduleId()));
         assertThat(courtSessionJson.getBoolean(SLOT_BASED), is(false));
@@ -2110,8 +2110,10 @@ class CourtSchedulerIT extends AbstractIT {
         assertThat(judiciaryJsonObject.getJsonArray(P_SPECIALISMS).size(), is(1));
         assertThat(judiciaryJsonObject.getJsonArray(P_SPECIALISMS).getString(0), is("ATTEMPTED_MURDER"));
 
-        assertThat(courtSessionJson.getString(SESSION_START_TIME_3), is(sessionTimeFormatter(courtSchedule.getSessionStartTime())));
-        assertThat(courtSessionJson.getString(SESSION_END_TIME_3), is(sessionTimeFormatter(courtSchedule.getSessionEndTime())));
+        final OffsetDateTime actualStartTime = OffsetDateTime.parse(courtSessionJson.getString(SESSION_START_TIME_3));
+        final OffsetDateTime actualEndTime = OffsetDateTime.parse(courtSessionJson.getString(SESSION_END_TIME_3));
+        assertThat(actualStartTime.toInstant(), is(courtSchedule.getSessionStartTime()));
+        assertThat(actualEndTime.toInstant(), is(courtSchedule.getSessionEndTime()));
     }
 
     @Test
@@ -2165,9 +2167,8 @@ class CourtSchedulerIT extends AbstractIT {
         assertEquals(OK.getStatusCode(), response.getStatus().getStatusCode());
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
-        // Response is grouped per courtroom (SPRDT-757): courtSchedules[] -> {courtRoomId, courtRoomName, sessions[]}
-        final JsonObject session = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0)
-                .getJsonArray(SESSIONS).getJsonObject(0);
+        // By-id response is flat: courtSchedules[] holds the sessions directly
+        final JsonObject session = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
         assertThat(session.getString(COURT_SCHEDULE_ID_5), is(courtScheduleId));
         assertThat(session.getBoolean(SLOT_BASED), is(true));
         assertThat(session.getInt("maxSlots"), is(maxSlots));
@@ -2229,9 +2230,8 @@ class CourtSchedulerIT extends AbstractIT {
         assertEquals(OK.getStatusCode(), response.getStatus().getStatusCode());
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
-        // Response is grouped per courtroom (SPRDT-757): courtSchedules[] -> {courtRoomId, courtRoomName, sessions[]}
-        final JsonObject session = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0)
-                .getJsonArray(SESSIONS).getJsonObject(0);
+        // By-id response is flat: courtSchedules[] holds the sessions directly
+        final JsonObject session = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
         assertThat(session.getString(COURT_SCHEDULE_ID_5), is(courtScheduleId));
         assertThat(session.getString(JURISDICTION), is(CROWN.getJurisdiction()));
         assertThat(session.getBoolean(SLOT_BASED), is(false));
@@ -2962,7 +2962,7 @@ class CourtSchedulerIT extends AbstractIT {
         courtSchedule.setSessionEndTime(combineDateAndTime(courtSchedule.getSessionDate(), VALUE_16_00).toInstant());
         courtSchedule.setIsOverbookingAllowed(false);
         courtSchedule.setActive(true);
-        // Allocated (final) session — random() leaves isDraft unset, and the draft-strip would null the courtroom assertions below.
+        // Allocated (final) session — random() leaves isDraft unset.
         courtSchedule.setIsDraft(false);
         databaseSeeder.insertCourtSchedule(courtSchedule);
 
@@ -2990,8 +2990,7 @@ class CourtSchedulerIT extends AbstractIT {
         // still return exactly one court_schedule row.
         assertThat(jsonObject.getJsonArray(COURT_SCHEDULES).size(), is(1));
 
-        final JsonObject courtRoomJson = jsonObject.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
-        final JsonObject courtScheduleJsonObject = courtRoomJson.getJsonArray(SESSIONS).getJsonObject(0);
+        final JsonObject courtScheduleJsonObject = jsonObject.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
         assertThat(courtScheduleJsonObject.getString(COURT_SCHEDULE_ID_5), is(courtSchedule.getCourtScheduleId()));
         assertThat(courtScheduleJsonObject.getString(PANEL_3), is(courtSchedule.getPanel()));
         assertThat(courtScheduleJsonObject.getBoolean(SLOT_BASED), is(false));
@@ -3013,8 +3012,9 @@ class CourtSchedulerIT extends AbstractIT {
         assertThat(courtScheduleJsonObject.getInt("availableDuration"), is(courtSchedule.getAvailableDuration()));
         assertThat(courtScheduleJsonObject.getInt("maxSlots"), is(courtSchedule.getMaxSlots()));
         assertThat(courtScheduleJsonObject.getString("listingProfileId"), is(courtSchedule.getListingProfileId()));
-        assertThat(courtScheduleJsonObject.getString(SESSION_START_TIME_3), is(sessionTimeFormatter(courtSchedule.getSessionStartTime())));
-        assertThat(courtScheduleJsonObject.getString(SESSION_END_TIME_3), is(sessionTimeFormatter(courtSchedule.getSessionEndTime())));
+        // Flat by-id response carries full ISO timestamps, not the grouped view's HH:mm
+        assertThat(OffsetDateTime.parse(courtScheduleJsonObject.getString(SESSION_START_TIME_3)).toInstant(), is(courtSchedule.getSessionStartTime()));
+        assertThat(OffsetDateTime.parse(courtScheduleJsonObject.getString(SESSION_END_TIME_3)).toInstant(), is(courtSchedule.getSessionEndTime()));
     }
 
     @Test
@@ -3061,9 +3061,8 @@ class CourtSchedulerIT extends AbstractIT {
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
 
-        // Response is grouped per courtroom (SPRDT-757): courtSchedules[] -> {courtRoomId, courtRoomName, sessions[]}
-        final JsonObject scheduleJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0)
-                .getJsonArray(SESSIONS).getJsonObject(0);
+        // By-id response is flat: courtSchedules[] holds the sessions directly
+        final JsonObject scheduleJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
         assertThat(scheduleJson.getString(COURT_SCHEDULE_ID_5), is(courtScheduleId.toString()));
         assertThat(scheduleJson.getInt(TOTAL_BOOKED), is(150));
     }
@@ -3100,8 +3099,8 @@ class CourtSchedulerIT extends AbstractIT {
 
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
-        // Response is grouped per courtroom (SPRDT-757): courtSchedules[] -> {courtRoomId, courtRoomName, sessions[]}
-        final JsonArray dedupedSessions = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0).getJsonArray(SESSIONS);
+        // By-id response is flat: courtSchedules[] holds the sessions directly
+        final JsonArray dedupedSessions = json.getJsonArray(COURT_SCHEDULES);
         assertThat(dedupedSessions.size(), is(1));
         assertThat(dedupedSessions.getJsonObject(0).getString(COURT_SCHEDULE_ID_5), is(courtScheduleId.toString()));
     }
@@ -3156,9 +3155,8 @@ class CourtSchedulerIT extends AbstractIT {
         final JsonObject json = stringToJsonObjectConverter.convert(response.getPayload());
         assertThat(json.getJsonArray(COURT_SCHEDULES).size(), is(1));
 
-        // Response is grouped per courtroom (SPRDT-757): courtSchedules[] -> {courtRoomId, courtRoomName, sessions[]}
-        final JsonObject scheduleJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0)
-                .getJsonArray(SESSIONS).getJsonObject(0);
+        // By-id response is flat: courtSchedules[] holds the sessions directly
+        final JsonObject scheduleJson = json.getJsonArray(COURT_SCHEDULES).getJsonObject(0);
         assertThat(scheduleJson.getString(COURT_SCHEDULE_ID_5), is(courtScheduleId.toString()));
         assertThat(scheduleJson.getBoolean(ALL_DAY_SPLIT), is(true));
         // Total across all three allocations
@@ -5830,9 +5828,7 @@ class CourtSchedulerIT extends AbstractIT {
 
         final List<String> returnedIds = json.getJsonArray(COURT_SCHEDULES).stream()
                 .map(JsonValue::asJsonObject)
-                .flatMap(courtRoom -> courtRoom.getJsonArray(SESSIONS).stream())
-                .map(JsonValue::asJsonObject)
-                .map(session -> session.getString(COURT_SCHEDULE_ID_5))
+                .map(obj -> obj.getString(COURT_SCHEDULE_ID_5))
                 .toList();
 
         for (final CourtSchedule expected : courtSchedules) {

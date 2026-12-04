@@ -30,6 +30,8 @@ import uk.gov.moj.cpp.courtscheduler.common.service.JudiciaryUnassignmentService
 import uk.gov.moj.cpp.courtscheduler.common.service.SessionsService;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AssignJudiciariesRequest;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AssignJudiciaryToSessionsRequest;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerSearchCourtSchedulesByIdResponse;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -415,5 +417,31 @@ class CourtSchedulerApiTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         verify(judiciaryUnassignmentService, never()).removeAllJudiciaryByCourtScheduleIds(anyList());
+    }
+
+    // -----------------------------------------------------------------------
+    // getCourtschedulesByIds — draft sessions keep their court room
+    // -----------------------------------------------------------------------
+
+    @Test
+    void getCourtschedulesByIds_shouldReturnCourtRoomForDraftSessions() {
+        final CourtSchedule draft = new CourtSchedule()
+                .courtScheduleId(COURT_SCHEDULE_ID_1)
+                .draft(true)
+                .courtRoomId("room-1")
+                .courtRoomName("Court 1")
+                .courtRoomNumber(1);
+        when(sessionsService.getCourtSchedulesByIdsEnriched(List.of(COURT_SCHEDULE_ID_1)))
+                .thenReturn(new ArrayList<>(List.of(draft)));
+
+        final ResponseEntity<CourtschedulerSearchCourtSchedulesByIdResponse> response =
+                courtSchedulerApi.getCourtschedulesByIds(COURT_SCHEDULE_ID_1);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        final CourtSchedule returned = response.getBody().getCourtSchedules().get(0);
+        assertEquals(Boolean.TRUE, returned.getDraft());
+        assertEquals("room-1", returned.getCourtRoomId());
+        assertEquals("Court 1", returned.getCourtRoomName());
+        assertEquals(1, returned.getCourtRoomNumber());
     }
 }
