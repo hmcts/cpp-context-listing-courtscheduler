@@ -110,6 +110,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         final String courtHouseId = randomUUID().toString();
         final String judiciaryIdAvailable = "11111111-1111-1111-1111-111111111111";
         final String judiciaryIdUnavailable = "22222222-2222-2222-2222-222222222222";
+        final String judiciaryIdWithoutRules = "33333333-3333-3333-3333-333333333333";
         final String availableRuleId = randomUUID().toString();
         final String unavailableRuleId = randomUUID().toString();
         final String courtScheduleId = randomUUID().toString();
@@ -170,6 +171,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
             assertFalse(judiciaries.isEmpty());
             assertTrue(containsJudiciaryObject(judiciaries, judiciaryIdAvailable));
             assertFalse(containsJudiciaryObject(judiciaries, judiciaryIdUnavailable));
+            assertFalse(containsJudiciaryObject(judiciaries, judiciaryIdWithoutRules));
         } finally {
             uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil
                     .stubGetReferenceDataJudiciaries("referencedata.judiciaries.json");
@@ -201,6 +203,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
             assertNotNull(judiciaries);
             assertTrue(containsJudiciaryObject(judiciaries, "11111111-1111-1111-1111-111111111111"));
             assertTrue(containsJudiciaryObject(judiciaries, "22222222-2222-2222-2222-222222222222"));
+            assertTrue(containsJudiciaryObject(judiciaries, "33333333-3333-3333-3333-333333333333"));
         } finally {
             uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil
                     .stubGetReferenceDataJudiciaries("referencedata.judiciaries.json");
