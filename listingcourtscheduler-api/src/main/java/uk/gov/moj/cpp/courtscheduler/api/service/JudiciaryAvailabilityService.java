@@ -224,8 +224,8 @@ public class JudiciaryAvailabilityService {
 
         final List<String> available = new ArrayList<>();
         for (final String judiciaryId : candidateJudiciaryIds) {
-            final List<JudiciaryAvailabilityRule> mine = byJudiciary.getOrDefault(judiciaryId, List.of());
-            if (isAvailableForAllSchedules(mine, requiredSlots, matchSessionType)) {
+            final List<JudiciaryAvailabilityRule> availabilityRulesForJudiciary = byJudiciary.getOrDefault(judiciaryId, List.of());
+            if (isAvailableForAllSchedules(availabilityRulesForJudiciary, requiredSlots, matchSessionType)) {
                 available.add(judiciaryId);
             }
         }
