@@ -81,7 +81,7 @@ class JudiciaryScheduleEnricherTest {
         if (courtScheduleJudiciary.isPresent()) {
             final CourtScheduleJudiciary csj = courtScheduleJudiciary.get();
 
-            assertThat(csj.getId(), is("9ff490e1-c5b8-47b8-ae78-b71d88fdb798"));
+            assertThat(csj.getJudiciaryId(), is("9ff490e1-c5b8-47b8-ae78-b71d88fdb798"));
             assertThat(csj.getJudiciaryType(), is("Magistrates"));
             assertThat(csj.getEmailAddress(), is("LuciusTSFloraTS@moj.gov.uk"));
             assertThat(csj.getForenames(), is("TienaTS"));
@@ -124,7 +124,7 @@ class JudiciaryScheduleEnricherTest {
 
         if (courtScheduleJudiciary.isPresent()) {
             final CourtScheduleJudiciary csj = courtScheduleJudiciary.get();
-            assertThat(csj.getId(), is(nullValue()));
+            assertThat(csj.getJudiciaryId(), is(nullValue()));
         }
 
         verify(referenceDataMapperService, times(3)).findByEmail(anyString());

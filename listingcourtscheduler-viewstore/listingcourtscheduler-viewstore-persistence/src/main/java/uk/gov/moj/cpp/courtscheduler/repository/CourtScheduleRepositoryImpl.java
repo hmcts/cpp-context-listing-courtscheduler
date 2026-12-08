@@ -487,7 +487,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         // CourtScheduleRepositoryImpl#deleteCourtSchedule).
         return new uk.gov.moj.cpp.courtscheduler.openapi.model.CourtScheduleJudiciary()
                 .courtScheduleId(entity.getId() != null ? entity.getId().getCourtScheduleId() : null)
-                .id(entity.getId() != null ? entity.getId().getJudiciaryId() : null)
+                .judiciaryId(entity.getId() != null ? entity.getId().getJudiciaryId() : null)
                 .courtListingProfileId(entity.getCourtListingProfileId())
                 .rotaJudiciaryId(entity.getRotaJudiciaryId())
                 .titlePrefix(entity.getTitle())

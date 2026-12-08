@@ -33,6 +33,8 @@ import org.junit.jupiter.api.Test;
  */
 class CourtScheduleWireContractTest {
 
+    private static final String JUDICIARY_ID = "89202350-af98-3d0e-b93e-a79697accf55";
+
     private final ObjectMapper objectMapper = new JacksonObjectMapperConfig().objectMapper();
 
     @Test
@@ -68,7 +70,7 @@ class CourtScheduleWireContractTest {
     @Test
     void courtScheduleJudiciaryKeepsLegacyIsPrefixedNamesForBenchChairmanAndDeputy() throws Exception {
         final CourtScheduleJudiciary judiciary = new CourtScheduleJudiciary()
-                .id("89202350-af98-3d0e-b93e-a79697accf55")
+                .judiciaryId(JUDICIARY_ID)
                 .isBenchChairman(true)
                 .isDeputy(false);
 
@@ -78,6 +80,28 @@ class CourtScheduleWireContractTest {
         assertThat(json.path("isDeputy").isBoolean(), is(true));
         assertThat(json.has("benchChairman"), is(false));
         assertThat(json.has("deputy"), is(false));
+    }
+
+    @Test
+    void courtScheduleJudiciaryEmitsLegacyJudiciaryIdKey() throws Exception {
+        // SPRDT-1755: listing (session judiciary enrichment, rota lookup) and the UI hearing-slot
+        // allocation read "judiciaryId"; emitting "id" left judicialId empty and the
+        // update-hearing-for-listing command was rejected with 400.
+        final CourtScheduleJudiciary judiciary = new CourtScheduleJudiciary()
+                .judiciaryId(JUDICIARY_ID);
+
+        final JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(judiciary));
+
+        assertThat(json.path("judiciaryId").asText(), is(JUDICIARY_ID));
+        assertThat(json.has("id"), is(false));
+    }
+
+    @Test
+    void courtScheduleJudiciaryReadsLegacyJudiciaryIdKey() throws Exception {
+        final CourtScheduleJudiciary judiciary = objectMapper.readValue(
+                "{\"judiciaryId\":\"" + JUDICIARY_ID + "\"}", CourtScheduleJudiciary.class);
+
+        assertThat(judiciary.getJudiciaryId(), is(JUDICIARY_ID));
     }
 
     @Test
