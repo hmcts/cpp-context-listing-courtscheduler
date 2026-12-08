@@ -230,26 +230,45 @@ class ProvisionalBookingServiceTest {
     }
 
     /**
-     * Inverted along with the fallback it guarded: a legacy provisional_booking row no longer
-     * makes a booking safe to share.
-     *
-     * <p>That row proves only that a booking was once recorded — never that a session is still
-     * held. Reporting it as safe therefore waved through precisely the drafts most likely to be
-     * stale, the oldest ones, which is the opposite of what the gate exists to do. Absence of
-     * an unconfirmed booking now means what it says: the hold is gone, so the clerk re-picks.
-     *
-     * <p>The legacy table is NOT consulted at all any more, which is why no stub for it
-     * appears here; Mockito's strict stubbing would fail the test if one did.
+     * LPT-2752: a booking with nothing logged and a provisional_booking row was picked before
+     * reserve-a-slot. It never held anything, so there is no lost hold to catch: LEGACY, safe to
+     * share, and the share places it from that row as it always did. Blocking it stranded every
+     * pre-go-live amendment approved after go-live.
      */
     @Test
-    void shouldReportABookingWithOnlyALegacyRowAsNotFound() {
+    void shouldReportABookingWithOnlyALegacyRowAsLegacyAndSafeToShare() {
         when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        when(provisionalBookingRepository.existsByBookingId(LEGACY_BK)).thenReturn(true);
 
-        final JsonObject booking = provisionalBookingService.getBookingStatus(List.of(LEGACY_BK), false)
-                .getJsonArray(BOOKINGS).getJsonObject(0);
+        final JsonObject booking = statusOf(LEGACY_BK, false);
 
-        assertThat(booking.getString(STATUS), is(STATUS_NOT_FOUND));
-        assertThat(booking.getBoolean(SAFETOSHARE), is(false));
+        assertThat(booking.getString(STATUS), is("LEGACY"));
+        assertThat(booking.getBoolean(SAFETOSHARE), is(true));
+    }
+
+    // The share check always asks with the flag: a legacy booking is not EXPIRED, so nothing is re-booked.
+    @Test
+    void shouldNotRebookALegacyBooking() {
+        when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        when(provisionalBookingRepository.existsByBookingId(LEGACY_BK)).thenReturn(true);
+
+        final JsonObject booking = statusOf(LEGACY_BK, true);
+
+        assertThat(booking.getString(STATUS), is("LEGACY"));
+        verify(reservationService, never()).rebookExpired(anyString());
+    }
+
+    // Anything the booking log says outranks the legacy row: a pre-go-live booking shared and since
+    // released keeps answering from its log.
+    @Test
+    void shouldAnswerFromTheBookingLogBeforeLookingForALegacyRow() {
+        when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        loggedAs(LEGACY_BK, BookingState.RELEASED);
+
+        final JsonObject booking = statusOf(LEGACY_BK, false);
+
+        assertThat(booking.getString(STATUS), is("RELEASED"));
+        verify(provisionalBookingRepository, never()).existsByBookingId(anyString());
     }
 
     @Test

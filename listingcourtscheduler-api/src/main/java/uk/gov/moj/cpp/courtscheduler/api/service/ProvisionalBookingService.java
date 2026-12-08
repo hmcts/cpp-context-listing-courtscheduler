@@ -47,10 +47,12 @@ public class ProvisionalBookingService {
     private static final String STATUS_UNLISTED = "UNLISTED";
     private static final String STATUS_EXPIRED = "EXPIRED";
     private static final String STATUS_RELEASED = "RELEASED";
+    private static final String STATUS_LEGACY = "LEGACY";
     // Placeable at share. SURPLUS and UNLISTED have no rows, but progression places them from its
-    // own record of the share that resolved them, whatever is held here now.
+    // own record of the share that resolved them, whatever is held here now. LEGACY has none
+    // either: the share places it from its provisional_booking row, as before reserve-a-slot.
     private static final Set<String> SAFE_TO_SHARE_STATUSES =
-            Set.of(STATUS_RESERVED, STATUS_REBOOKED, STATUS_SHARED, STATUS_SURPLUS, STATUS_UNLISTED);
+            Set.of(STATUS_RESERVED, STATUS_REBOOKED, STATUS_SHARED, STATUS_SURPLUS, STATUS_UNLISTED, STATUS_LEGACY);
     private static final String REASON_DROPPED_FROM_DRAFT = "DROPPED_FROM_DRAFT";
     private static final String REASON_SURPLUS = "SURPLUS";
     @Inject
@@ -163,9 +165,10 @@ public class ProvisionalBookingService {
      * (a confirmed row carries this booking id). Without rows, the booking log says why:
      * {@code SURPLUS} (a share merged its line onto another booking's session),
      * {@code UNLISTED} (its listing was freed, e.g. by a re-share), {@code EXPIRED} (the hold lapsed
-     * and was purged), {@code RELEASED} (dropped from the draft, or released without a reason), or
+     * and was purged), {@code RELEASED} (dropped from the draft, or released without a reason),
+     * {@code LEGACY} (nothing logged, but a provisional_booking row: picked before reserve-a-slot) or
      * {@code NOT_FOUND} (nothing recorded). {@code REBOOKED}: see below. Safe to share: RESERVED,
-     * REBOOKED, SHARED, SURPLUS, UNLISTED.
+     * REBOOKED, SHARED, SURPLUS, UNLISTED, LEGACY.
      *
      * <p>Unlike the {@code live} flag this replaces, the answer no longer conflates an expired
      * hold with an already-shared booking, so a caller may gate a re-share on it directly.
@@ -241,22 +244,27 @@ public class ProvisionalBookingService {
             return STATUS_SHARED;
         }
         // No row under this booking id, in either shape, so there is no hold to share against.
+        // Why it is gone decides whether a share may still go ahead, and the booking log knows: a
+        // booking released as surplus is placeable, an expired one is not.
         //
-        // This used to fall back to the legacy provisional_booking table and report a fourth
-        // state for a row found there, on the grounds that a pre-reserve-a-slot draft never had a
-        // reservation and so should not be reported as expired. That fallback is gone
-        // deliberately: a provisional_booking row proves only that a booking was once recorded,
-        // never that a session is still held, so it waved through exactly the drafts most likely
-        // to be stale - the oldest ones - which is the opposite of what the gate is for. Absence
-        // of an unconfirmed booking now means what it says: the hold is gone.
+        // Nothing logged and a provisional_booking row: a booking picked before reserve-a-slot,
+        // which only ever wrote that table (a reservation never does). LEGACY, safe to share: the
+        // share places it from that row, as it always did. Such a booking never held anything, so
+        // there is no hold whose loss the gate could catch - blocking it only strands the draft,
+        // and the drafts it strands are exactly the pre-go-live ones (amendments approved after
+        // go-live, re-shares of hearings first shared before it). The set is closed: no new row
+        // is written, so the rule ends with the last of them.
         //
-        // Why it is gone decides whether a share may still go ahead, and only the booking log
-        // knows: a booking released as surplus is placeable, an expired one is not, and both
-        // used to answer NOT_FOUND - which made callers rebuild the difference themselves.
+        // What it gives up: the share is placed without a capacity check, and on a session that
+        // may have passed - both exactly as before reserve-a-slot. (A previous version answered a
+        // fourth, safe state for such a row and was removed for waving stale drafts through;
+        // LEGACY brings it back deliberately, and for these bookings only.)
         return bookingLogRepository.findLatestEvent(bookingId).stream()
                 .findFirst()
                 .map(event -> statusWithoutRows(event.getState()))
-                .orElse(STATUS_NOT_FOUND);
+                .orElseGet(() -> provisionalBookingRepository.existsByBookingId(bookingId)
+                        ? STATUS_LEGACY
+                        : STATUS_NOT_FOUND);
     }
 
     private static String statusWithoutRows(final BookingState latest) {
