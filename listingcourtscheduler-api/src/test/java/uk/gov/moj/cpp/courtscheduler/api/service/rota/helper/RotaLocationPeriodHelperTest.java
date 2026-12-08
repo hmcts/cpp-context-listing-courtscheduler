@@ -395,7 +395,7 @@ class RotaLocationPeriodHelperTest {
             final String courtScheduleId = UUID.randomUUID().toString();
             final CourtScheduleJudiciary judiciary = new CourtScheduleJudiciary()
                     .courtScheduleId(courtScheduleId)
-                    .id("jud-1");
+                    .judiciaryId("jud-1");
             final Map<String, List<CourtScheduleJudiciary>> serviceResult =
                     Map.of(courtScheduleId, List.of(judiciary));
             when(courtScheduleJudiciaryService.getCourtScheduleJudiciariesForRotaPeriod(

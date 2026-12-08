@@ -19,7 +19,7 @@ public class CourtScheduleJudiciaryMapper {
         }
 
         final CourtScheduleJudiciary entity = new CourtScheduleJudiciary();
-        entity.setId(new CourtScheduleJudiciaryKey(domain.getCourtScheduleId(), domain.getId()));
+        entity.setId(new CourtScheduleJudiciaryKey(domain.getCourtScheduleId(), domain.getJudiciaryId()));
         entity.setJudiciaryType(domain.getJudiciaryType());
         entity.setDeputy(domain.getIsDeputy());
         entity.setEmail(domain.getEmailAddress());
@@ -43,7 +43,7 @@ public class CourtScheduleJudiciaryMapper {
         }
 
         return new uk.gov.moj.cpp.courtscheduler.openapi.model.CourtScheduleJudiciary()
-                .id(entity.getId().getJudiciaryId())
+                .judiciaryId(entity.getId().getJudiciaryId())
                 .courtScheduleId(entity.getId().getCourtScheduleId())
                 .judiciaryType(entity.getJudiciaryType())
                 .surname(entity.getSurname())

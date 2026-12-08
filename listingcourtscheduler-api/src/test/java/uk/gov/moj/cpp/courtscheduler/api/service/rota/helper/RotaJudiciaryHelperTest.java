@@ -305,7 +305,7 @@ class RotaJudiciaryHelperTest {
                 .thenReturn(Optional.of(judiciary));
 
         final CourtScheduleJudiciary courtScheduleJudiciary = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId)
                 .position(CHAIR_2)
                 .isBenchChairman(true)
@@ -437,14 +437,14 @@ class RotaJudiciaryHelperTest {
                 .thenReturn(Optional.of(judiciary));
 
         final CourtScheduleJudiciary courtScheduleJudiciary1 = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId1)
                 .position(CHAIR_2)
                 .isBenchChairman(true)
                 .isDeputy(false);
 
         final CourtScheduleJudiciary courtScheduleJudiciary2 = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId2)
                 .position("LEFT_WINGER")
                 .isBenchChairman(false)
@@ -640,14 +640,14 @@ class RotaJudiciaryHelperTest {
                 .thenReturn(Optional.of(judiciary));
 
         final CourtScheduleJudiciary courtScheduleJudiciary1 = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId1)
                 .position(CHAIR_2)
                 .isBenchChairman(true)
                 .isDeputy(false);
 
         final CourtScheduleJudiciary courtScheduleJudiciary2 = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId2)
                 .position("LEFT_WINGER")
                 .isBenchChairman(false)
@@ -715,7 +715,7 @@ class RotaJudiciaryHelperTest {
                 .thenReturn(Optional.of(judiciary));
 
         final CourtScheduleJudiciary courtScheduleJudiciary = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId)
                 .position(CHAIR_2)
                 .isBenchChairman(true)
@@ -812,7 +812,7 @@ class RotaJudiciaryHelperTest {
                 .thenReturn(Optional.of(judiciary));
 
         final CourtScheduleJudiciary courtScheduleJudiciary = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .courtListingProfileId(courtListingProfileId);
         when(judiciaryBuilder.build(anyMap(), anyString())).thenReturn(courtScheduleJudiciary);
 

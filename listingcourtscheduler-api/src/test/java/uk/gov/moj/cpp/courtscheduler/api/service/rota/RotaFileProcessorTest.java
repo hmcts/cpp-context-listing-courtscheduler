@@ -1197,7 +1197,7 @@ class RotaFileProcessorTest {
                 final String courtScheduleId, final String judiciaryId, final String position) {
             return new CourtScheduleJudiciary()
                     .courtScheduleId(courtScheduleId)
-                    .id(judiciaryId)
+                    .judiciaryId(judiciaryId)
                     .rotaJudiciaryId("ROTA-" + judiciaryId)
                     .titlePrefix("Mr")
                     .forenames("John")

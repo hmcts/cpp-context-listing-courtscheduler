@@ -209,9 +209,9 @@ class SlotsSearchServiceTest {
         assertThat(courtSchedule.getAvailableDuration(), is(182));
         assertThat(courtSchedule.getMaxSlots(), is(125));
         final List<CourtScheduleJudiciary> courtScheduleJudiciaryDetails = courtSchedule.getJudiciaries();
-        assertThat(courtScheduleJudiciaryDetails.get(0).getId(), is(rightWingerId.toString()));
-        assertThat(courtScheduleJudiciaryDetails.get(1).getId(), is(leftWingerId.toString()));
-        assertThat(courtScheduleJudiciaryDetails.get(2).getId(), is(chairId.toString()));
+        assertThat(courtScheduleJudiciaryDetails.get(0).getJudiciaryId(), is(rightWingerId.toString()));
+        assertThat(courtScheduleJudiciaryDetails.get(1).getJudiciaryId(), is(leftWingerId.toString()));
+        assertThat(courtScheduleJudiciaryDetails.get(2).getJudiciaryId(), is(chairId.toString()));
         assertThat(courtScheduleJudiciaryDetails.get(0).getPosition(), is("RIGHT_WINGER"));
         assertThat(courtScheduleJudiciaryDetails.get(1).getPosition(), is("LEFT_WINGER"));
         assertThat(courtScheduleJudiciaryDetails.get(2).getPosition(), is(CHAIR_2));
@@ -302,7 +302,7 @@ class SlotsSearchServiceTest {
 
     private CourtScheduleJudiciary buildJudiciary(final UUID id, final String position) {
         return new CourtScheduleJudiciary()
-                .id(id.toString())
+                .judiciaryId(id.toString())
                 .position(position);
     }
 

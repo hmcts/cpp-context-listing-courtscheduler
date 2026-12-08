@@ -59,7 +59,7 @@ class CourtScheduleJudiciaryServiceTest {
         courtScheduleJudiciaryEntities.forEach(
                 courtScheduleJudiciaryEntity -> {
                     courtScheduleJudiciaries.stream()
-                            .filter(courtScheduleJudiciary -> courtScheduleJudiciaryEntity.getId().getJudiciaryId().equals(courtScheduleJudiciary.getId()))
+                            .filter(courtScheduleJudiciary -> courtScheduleJudiciaryEntity.getId().getJudiciaryId().equals(courtScheduleJudiciary.getJudiciaryId()))
                             .findFirst()
                             .ifPresent(courtScheduleJudiciary -> {
                                 assertEquals(courtScheduleJudiciary.getCourtListingProfileId(), courtScheduleJudiciaryEntity.getCourtListingProfileId());
@@ -99,7 +99,7 @@ class CourtScheduleJudiciaryServiceTest {
 
         final uk.gov.moj.cpp.courtscheduler.openapi.model.CourtScheduleJudiciary mappedJudiciary = result.get(courtScheduleIdB).get(0);
         assertEquals(courtScheduleIdB, mappedJudiciary.getCourtScheduleId());
-        assertEquals("jud-3", mappedJudiciary.getId());
+        assertEquals("jud-3", mappedJudiciary.getJudiciaryId());
         assertEquals(judiciaryB1.getRotaJudiciaryId(), mappedJudiciary.getRotaJudiciaryId());
         assertEquals(judiciaryB1.getTitle(), mappedJudiciary.getTitlePrefix());
         assertEquals(judiciaryB1.getForenames(), mappedJudiciary.getForenames());

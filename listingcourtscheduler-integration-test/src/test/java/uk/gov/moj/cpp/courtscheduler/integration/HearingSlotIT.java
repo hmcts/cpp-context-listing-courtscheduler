@@ -236,7 +236,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("id"), is(UUID_1771A96B));
+                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_1771A96B));
                                 }
                         );
                     }
@@ -249,7 +249,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("id"), is(UUID_5771A96B_2));
+                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_5771A96B_2));
                                 }
                         );
                     }
@@ -263,7 +263,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("id"), is(UUID_2771A96B));
+                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_2771A96B));
                                 }
                         );
                     }

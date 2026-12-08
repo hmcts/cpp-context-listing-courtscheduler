@@ -41,7 +41,7 @@ class CourtScheduleJudiciaryMapperTest {
         final String judiciaryId = UUID.randomUUID().toString();
         final CourtScheduleJudiciary domain = new CourtScheduleJudiciary()
                 .courtScheduleId(courtScheduleId)
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .rotaJudiciaryId(null)
                 .courtListingProfileId(null)
                 .position(null)

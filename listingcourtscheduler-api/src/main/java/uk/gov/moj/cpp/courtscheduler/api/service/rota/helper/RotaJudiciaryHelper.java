@@ -190,7 +190,7 @@ public class RotaJudiciaryHelper {
             final CourtScheduleJudiciary schedule,
             final Map<String, UUID> judiciaryMap,
             final Map<String, Set<UUID>> courtScheduleMap) {
-        final String judiciaryId = schedule.getId();
+        final String judiciaryId = schedule.getJudiciaryId();
         final String courtListingProfileId = schedule.getCourtListingProfileId();
 
         if (!isNotEmpty(judiciaryId) || !isNotEmpty(courtListingProfileId)) {
@@ -227,7 +227,7 @@ public class RotaJudiciaryHelper {
     private void addCourtListingProfileToMap(
             final Map<String, List<String>> judiciaryCourtListingProfileMap,
             final CourtScheduleJudiciary schedule) {
-        final String judiciaryId = schedule.getId();
+        final String judiciaryId = schedule.getJudiciaryId();
         final String courtListingProfileId = schedule.getCourtListingProfileId();
 
         judiciaryCourtListingProfileMap.compute(judiciaryId, (key, existingList) -> 
@@ -441,7 +441,7 @@ public class RotaJudiciaryHelper {
         }
 
         scheduleJudiciaryList.forEach(schedule -> {
-            final String judiciaryId = schedule.getId();
+            final String judiciaryId = schedule.getJudiciaryId();
             final String courtListingProfileId = schedule.getCourtListingProfileId();
             
             if (isNotEmpty(judiciaryId) && isNotEmpty(courtListingProfileId)) {
@@ -584,7 +584,7 @@ public class RotaJudiciaryHelper {
         final String courtScheduleId = randomUUID().toString();
         final CourtScheduleJudiciary courtScheduleJudiciary = judiciaryBuilder.build(schedule, courtScheduleId);
 
-        if (isNotEmpty(courtScheduleJudiciary.getId())) {
+        if (isNotEmpty(courtScheduleJudiciary.getJudiciaryId())) {
             scheduleJudiciaryList.add(courtScheduleJudiciary);
             logger.debug("Created schedule judiciary mapping - listingProfileId: {}, judiciaryId: {}",
                     courtListingProfileId, judiciaryId);
