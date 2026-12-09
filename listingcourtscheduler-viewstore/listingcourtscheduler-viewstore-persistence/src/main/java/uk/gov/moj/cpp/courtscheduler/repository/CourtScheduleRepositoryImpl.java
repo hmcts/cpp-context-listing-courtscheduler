@@ -1370,7 +1370,8 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
             queryStr.append("  AND s.rota_business_type = :businessType\n");
         }
         // CROWN anchor consecutive: all days must share the anchor's draft state (isDraft non-null).
-        // The extend path passes null to leave draft state unconstrained.
+        // The extend tail passes the block's last session's draft state (SPRDT-1273); null leaves
+        // draft state unconstrained.
         if (isDraft != null) {
             queryStr.append("  AND s.is_draft = :isDraft\n");
         }

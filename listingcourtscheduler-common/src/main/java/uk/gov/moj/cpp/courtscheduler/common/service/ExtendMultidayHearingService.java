@@ -219,12 +219,8 @@ public class ExtendMultidayHearingService {
     }
 
     /**
-     * The new row is built from the BOOKED SESSION (not from an existing allocation row): when the
-     * tail is pinned to the caller's main courtroom the session's room differs from the block's
-     * earlier rows, and copying them from a template row would record the wrong room.
-     * hearingStartTime deliberately carries the session's start time — the accepted SPRDT-1274
-     * discrepancy: allocated_listings holds session time, the listing viewstore holds the
-     * user-supplied time.
+     * Time-of-day of the user-supplied {@code earliestHearingTime} (ISO-8601 zoned timestamp), or
+     * null when it is absent or unparseable — the tail rows then keep the session's start time.
      */
     private static java.time.LocalTime parseUserStartTime(final String earliestHearingTime) {
         if (earliestHearingTime == null || earliestHearingTime.isBlank()) {
@@ -238,6 +234,17 @@ public class ExtendMultidayHearingService {
         }
     }
 
+    /**
+     * The new row is built from the BOOKED SESSION (not from an existing allocation row): when the
+     * tail is pinned to the caller's main courtroom the session's room differs from the block's
+     * earlier rows, and copying them from a template row would record the wrong room. Room number,
+     * oucode and rota business type are the session's.
+     * hearingStartTime carries the user's time-of-day on the tail day's date when
+     * {@code userStartTime} is present (SPRDT-1274), else the session's start time. Rows booked by
+     * the multi-day fresh and move paths (SlotsUpdateService.persistSessions) hold the session
+     * time, so allocated_listings and the listing viewstore can disagree on start time for those
+     * days — the accepted SPRDT-1274 discrepancy.
+     */
     private void insertAllocation(final String hearingId, final CourtSchedule session,
                                   final java.time.LocalTime userStartTime, final int perDayMinutes) {
         final AllocatedListing row = new AllocatedListing();
