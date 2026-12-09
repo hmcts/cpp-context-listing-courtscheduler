@@ -990,9 +990,6 @@ components:
     CourtScheduleJudiciary:
       type: object
       properties:
-        # NOT id: the legacy domain.CourtScheduleJudiciary emitted the judiciary reference-data id as
-        # "judiciaryId", and listing (command enrichment, rota lookup) and the UI hearing-slot
-        # allocation read that key (SPRDT-1755).
         judiciaryId: { type: string, nullable: true }
         rotaJudiciaryId: { type: string, nullable: true }
         titlePrefix: { type: string, nullable: true }

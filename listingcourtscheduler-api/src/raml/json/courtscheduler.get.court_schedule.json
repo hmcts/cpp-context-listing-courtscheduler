@@ -25,7 +25,7 @@
           "totalBooked" : 120,
           "judiciaries": [
             {
-              "id": "9f39f876-3ff6-32b5-926e-c588e36a87b8",
+              "judiciaryId": "9f39f876-3ff6-32b5-926e-c588e36a87b8",
               "seqId": 143117,
               "titlePrefix": "His Honour",
               "titleJudicialPrefix": "His Honour Judge",

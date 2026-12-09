@@ -100,6 +100,7 @@ class HearingSlotIT extends AbstractIT {
     private static final String SESSION_START_TIME = "sessionStartTime";
     private static final String SESSIONS = "sessions";
     private static final String SLOT_START_TIMES = "slotStartTimes";
+    private static final String JUDICIARY_ID = "judiciaryId";
 
 
     private static final String RELATIVE_URL = "/hearingslots";
@@ -236,7 +237,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_1771A96B));
+                                    assertThat(scheduleJudiciary.getString(JUDICIARY_ID), is(UUID_1771A96B));
                                 }
                         );
                     }
@@ -249,7 +250,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_5771A96B_2));
+                                    assertThat(scheduleJudiciary.getString(JUDICIARY_ID), is(UUID_5771A96B_2));
                                 }
                         );
                     }
@@ -263,7 +264,7 @@ class HearingSlotIT extends AbstractIT {
                         judiciaries.forEach(courtScheduleJudiciary ->
                                 {
                                     final JsonObject scheduleJudiciary = (JsonObject) courtScheduleJudiciary;
-                                    assertThat(scheduleJudiciary.getString("judiciaryId"), is(UUID_2771A96B));
+                                    assertThat(scheduleJudiciary.getString(JUDICIARY_ID), is(UUID_2771A96B));
                                 }
                         );
                     }

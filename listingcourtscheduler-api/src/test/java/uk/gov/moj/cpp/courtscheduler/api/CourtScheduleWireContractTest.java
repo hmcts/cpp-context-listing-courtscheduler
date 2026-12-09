@@ -84,9 +84,6 @@ class CourtScheduleWireContractTest {
 
     @Test
     void courtScheduleJudiciaryEmitsLegacyJudiciaryIdKey() throws Exception {
-        // SPRDT-1755: listing (session judiciary enrichment, rota lookup) and the UI hearing-slot
-        // allocation read "judiciaryId"; emitting "id" left judicialId empty and the
-        // update-hearing-for-listing command was rejected with 400.
         final CourtScheduleJudiciary judiciary = new CourtScheduleJudiciary()
                 .judiciaryId(JUDICIARY_ID);
 

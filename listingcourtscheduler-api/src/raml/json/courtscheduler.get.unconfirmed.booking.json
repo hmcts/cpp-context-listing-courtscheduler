@@ -21,7 +21,7 @@
       "availableDuration": 0,
       "judiciaries": [
         {
-          "id": "89202350-af98-3d0e-b93e-a79697accf55",
+          "judiciaryId": "89202350-af98-3d0e-b93e-a79697accf55",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
@@ -29,7 +29,7 @@
           "isDeputy": true
         },
         {
-          "id": "90242b37-1ced-38ec-8149-6b1426a2e19b",
+          "judiciaryId": "90242b37-1ced-38ec-8149-6b1426a2e19b",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
@@ -37,7 +37,7 @@
           "isDeputy": false
         },
         {
-          "id": "e41f9d9d-3044-3714-8985-f43e764e6485",
+          "judiciaryId": "e41f9d9d-3044-3714-8985-f43e764e6485",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
@@ -70,7 +70,7 @@
       "availableDuration": 0,
       "judiciaries": [
         {
-          "id": "89202350-af98-3d0e-b93e-a79697accf55",
+          "judiciaryId": "89202350-af98-3d0e-b93e-a79697accf55",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
@@ -78,7 +78,7 @@
           "isDeputy": true
         },
         {
-          "id": "90242b37-1ced-38ec-8149-6b1426a2e19b",
+          "judiciaryId": "90242b37-1ced-38ec-8149-6b1426a2e19b",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
@@ -86,7 +86,7 @@
           "isDeputy": false
         },
         {
-          "id": "e41f9d9d-3044-3714-8985-f43e764e6485",
+          "judiciaryId": "e41f9d9d-3044-3714-8985-f43e764e6485",
           "courtScheduleId": "356e3370-efa2-391c-9540-2bc99325481e",
           "courtListingProfileId": "CS2334175",
           "judiciaryType": "MAGISTRATE",
