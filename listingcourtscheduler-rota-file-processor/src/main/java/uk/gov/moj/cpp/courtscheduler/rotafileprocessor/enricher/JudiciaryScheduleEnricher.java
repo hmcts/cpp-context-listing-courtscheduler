@@ -95,7 +95,7 @@ public class JudiciaryScheduleEnricher {
 
                 if (!forMigrated || (courtScheduleOptional.isPresent() && equalsIgnoreCase(courtSchedule.getOuCode(), courtScheduleOptional.get().getOuCode()))) {
                     final CourtScheduleJudiciary courtScheduleJudiciary = judiciaryBuilder.build(judiciarySchedule, courtSchedule.getCourtScheduleId());
-                    if (isNotEmpty(courtScheduleJudiciary.getId())) {
+                    if (isNotEmpty(courtScheduleJudiciary.getJudiciaryId())) {
                         courtScheduleJudiciarySchedules.add(courtScheduleJudiciary);
                     }
                 } else if (courtScheduleOptional.isEmpty()) {

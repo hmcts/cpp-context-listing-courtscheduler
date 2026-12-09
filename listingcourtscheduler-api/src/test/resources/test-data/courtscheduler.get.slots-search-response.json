@@ -25,17 +25,17 @@
       "availableDuration": 182,
       "judiciaries": [
         {
-          "id": "JUDICIARY_ID_1",
+          "judiciaryId": "JUDICIARY_ID_1",
           "position": "RIGHT_WINGER",
           "active": false
         },
         {
-          "id": "JUDICIARY_ID_2",
+          "judiciaryId": "JUDICIARY_ID_2",
           "position": "LEFT_WINGER",
           "active": false
         },
         {
-          "id": "JUDICIARY_ID_3",
+          "judiciaryId": "JUDICIARY_ID_3",
           "position": "CHAIR",
           "active": false
         }

@@ -30,7 +30,7 @@ public class JudiciaryBuilder {
         return new CourtScheduleJudiciary()
                 .courtScheduleId(courtScheduleId)
                 .courtListingProfileId(schedule.get(COURT_LISTING_PROFILE_ID))
-                .id(schedule.get(JUDICIARY_ID))
+                .judiciaryId(schedule.get(JUDICIARY_ID))
                 .rotaJudiciaryId(schedule.get(ROTA_JUDICIARY_ID))
                 .titlePrefix(schedule.get(TITLE))
                 .forenames(schedule.get(FORENAMES))

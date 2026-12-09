@@ -612,7 +612,7 @@ class SessionsServiceTest {
         final String judiciaryId = randomUUID().toString();
 
         final CourtScheduleJudiciary dbJudiciary = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .surname("Inman")
                 .forenames("Melbourne Donald")
                 .judiciaryType("Senior Circuit Judge")
@@ -662,7 +662,7 @@ class SessionsServiceTest {
         final String judiciaryId = randomUUID().toString();
 
         final CourtScheduleJudiciary dbJudiciary = new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .surname("Inman")
                 .forenames("Melbourne Donald")
                 .judiciaryType("Senior Circuit Judge")
@@ -2421,7 +2421,7 @@ class SessionsServiceTest {
 
     private CourtScheduleJudiciary buildJudiciary(final Map<String, String> props) {
         return new CourtScheduleJudiciary()
-                .id(props.get("justice"))
+                .judiciaryId(props.get("justice"))
                 .courtListingProfileId(props.get("courtListingProfile"))
                 .emailAddress(props.get("email"));
     }

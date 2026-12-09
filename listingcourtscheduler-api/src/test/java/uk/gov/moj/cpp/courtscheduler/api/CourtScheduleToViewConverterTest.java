@@ -139,7 +139,7 @@ class CourtScheduleToViewConverterTest {
         final CourtSchedule schedule = random(CourtSchedule.class);
         final String judiciaryId = "9f39f876-3ff6-32b5-926e-c588e36a87b8";
         schedule.setJudiciaries(List.of(new CourtScheduleJudiciary()
-                .id(judiciaryId)
+                .judiciaryId(judiciaryId)
                 .titlePrefix("His Honour")
                 .forenames("Mark J")
                 .surname("Ainsworth")
@@ -154,7 +154,7 @@ class CourtScheduleToViewConverterTest {
         final List<CourtScheduleView> sessions = courtSessionsViews.getFirst().getSessions();
         assertThat(sessions.size(), is(1));
         assertThat(sessions.getFirst().getJudiciaries().size(), is(1));
-        assertThat(sessions.getFirst().getJudiciaries().getFirst().getId(), is(judiciaryId));
+        assertThat(sessions.getFirst().getJudiciaries().getFirst().getJudiciaryId(), is(judiciaryId));
         assertThat(sessions.getFirst().getJudiciaries().getFirst().getIsBenchChairman(), is(true));
         assertThat(sessions.getFirst().getJudiciaries().getFirst().getIsDeputy(), is(false));
     }

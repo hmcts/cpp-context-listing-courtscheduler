@@ -1860,7 +1860,7 @@ class CourtSchedulerIT extends AbstractIT {
         assertThat(courtScheduleJsonObject.getString(JURISDICTION), is(MAGISTRATES.getJurisdiction()));
         assertThat(courtScheduleJsonObject.getJsonArray(JUDICIARIES).size(), is(1));
         final JsonObject judiciaryJsonObject = courtScheduleJsonObject.getJsonArray(JUDICIARIES).getJsonObject(0);
-        assertThat(judiciaryJsonObject.getString("id"), is(courtScheduleJudiciary.getId().getJudiciaryId()));
+        assertThat(judiciaryJsonObject.getString(JUDICIARY_ID), is(courtScheduleJudiciary.getId().getJudiciaryId()));
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_PREFIX), is(true));
         assertThat(judiciaryJsonObject.getString(P_TITLE_PREFIX), is(courtScheduleJudiciary.getTitle()));
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_JUDICIAL_PREFIX), is(false));
@@ -1938,7 +1938,7 @@ class CourtSchedulerIT extends AbstractIT {
                 .getJsonArray(SESSIONS).getJsonObject(0)
                 .getJsonArray(JUDICIARIES).getJsonObject(0);
 
-        assertThat(judiciaryJsonObject.getString("id"), is(judiciaryIdWithOnlyJudicialPrefix));
+        assertThat(judiciaryJsonObject.getString(JUDICIARY_ID), is(judiciaryIdWithOnlyJudicialPrefix));
         // Stale DB title must NOT leak through when refdata's titlePrefix is blank.
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_PREFIX), is(false));
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_JUDICIAL_PREFIX), is(true));
@@ -2092,7 +2092,7 @@ class CourtSchedulerIT extends AbstractIT {
         assertThat(courtSessionJson.getInt("availableSlots"), is(courtSchedule.getAvailableSlots()));
         assertThat(courtSessionJson.getJsonArray(JUDICIARIES).size(), is(1));
         final JsonObject judiciaryJsonObject = courtSessionJson.getJsonArray(JUDICIARIES).getJsonObject(0);
-        assertThat(judiciaryJsonObject.getString("id"), is(courtScheduleJudiciary.getId().getJudiciaryId()));
+        assertThat(judiciaryJsonObject.getString(JUDICIARY_ID), is(courtScheduleJudiciary.getId().getJudiciaryId()));
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_PREFIX), is(true));
         assertThat(judiciaryJsonObject.getString(P_TITLE_PREFIX), is(courtScheduleJudiciary.getTitle()));
         assertThat(judiciaryJsonObject.containsKey(P_TITLE_JUDICIAL_PREFIX), is(false));

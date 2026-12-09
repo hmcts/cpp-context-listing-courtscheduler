@@ -277,7 +277,7 @@ public class RotaFileProcessor {
      */
     private int hashCourtScheduleJudiciary(final CourtScheduleJudiciary courtScheduleJudiciary) {
         return Objects.hash(
-                courtScheduleJudiciary.getId(),
+                courtScheduleJudiciary.getJudiciaryId(),
                 courtScheduleJudiciary.getRotaJudiciaryId(),
                 courtScheduleJudiciary.getTitlePrefix(),
                 courtScheduleJudiciary.getForenames(),

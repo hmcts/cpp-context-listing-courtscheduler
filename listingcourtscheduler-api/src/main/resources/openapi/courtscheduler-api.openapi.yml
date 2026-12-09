@@ -990,7 +990,7 @@ components:
     CourtScheduleJudiciary:
       type: object
       properties:
-        id: { type: string, nullable: true }
+        judiciaryId: { type: string, nullable: true }
         rotaJudiciaryId: { type: string, nullable: true }
         titlePrefix: { type: string, nullable: true }
         forenames: { type: string, nullable: true }

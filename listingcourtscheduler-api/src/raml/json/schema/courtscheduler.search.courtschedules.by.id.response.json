@@ -48,7 +48,7 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "id": { "type": "string" },
+                      "judiciaryId": { "type": "string" },
                       "seqId": { "type": "integer" },
                       "titlePrefix": { "type": "string" },
                       "titleJudicialPrefix": { "type": "string" },

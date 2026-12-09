@@ -58,7 +58,7 @@ public class JudiciaryChangeDetectionService {
 
     private int hash(final CourtScheduleJudiciary csj) {
         return Objects.hash(
-                csj.getId(),
+                csj.getJudiciaryId(),
                 csj.getRotaJudiciaryId(),
                 csj.getTitlePrefix(),
                 csj.getForenames(),

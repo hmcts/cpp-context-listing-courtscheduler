@@ -85,7 +85,7 @@
                 {
                   "type": "object",
                   "properties": {
-                    "id": {
+                    "judiciaryId": {
                       "type": "string"
                     },
                     "courtScheduleId": {
@@ -105,7 +105,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "judiciaryId",
                     "courtScheduleId",
                     "courtListingProfileId",
                     "judiciaryType",

@@ -102,7 +102,7 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "id": {
+                      "judiciaryId": {
                         "type": "string"
                       },
                       "seqId": {

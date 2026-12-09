@@ -26,7 +26,7 @@
       "draft": false,
       "judiciaries": [
         {
-          "id": "b1fe7c40-b329-362d-842d-5f3d03798840",
+          "judiciaryId": "b1fe7c40-b329-362d-842d-5f3d03798840",
           "courtScheduleId": "432c56e7-eb89-3f08-8dd2-84edd82ec14e",
           "courtListingProfileId": "CS2995299",
           "judiciaryType": "MAGISTRATE",

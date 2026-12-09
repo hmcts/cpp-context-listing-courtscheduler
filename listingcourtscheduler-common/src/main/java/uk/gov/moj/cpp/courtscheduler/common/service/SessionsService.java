@@ -163,7 +163,7 @@ public class SessionsService {
     private void enrichJudiciaryWithRefData(final List<CourtSchedule> courtSchedules) {
         final List<String> judiciaryIds = courtSchedules.stream()
                 .flatMap(cs -> cs.getJudiciaries().stream())
-                .map(CourtScheduleJudiciary::getId)
+                .map(CourtScheduleJudiciary::getJudiciaryId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .collect(Collectors.toList());
@@ -178,7 +178,7 @@ public class SessionsService {
                     .collect(Collectors.toMap(Judiciary::getId, Function.identity(), (a, b) -> a));
 
             courtSchedules.forEach(cs -> cs.getJudiciaries().forEach(j -> {
-                final Judiciary refData = refDataById.get(j.getId());
+                final Judiciary refData = refDataById.get(j.getJudiciaryId());
                 if (refData != null) {
                     j.setJudiciaryType(refData.getJudiciaryType());
                     j.setSeqId(refData.getSeqId());
@@ -662,11 +662,11 @@ public class SessionsService {
                         if (nonNull(courtScheduleId)) {
                             scheduleJudiciaries.stream()
                                     .filter(scheduleJudiciary -> scheduleJudiciary.getCourtScheduleId().equals(courtScheduleJudiciary.getCourtScheduleId())
-                                            && scheduleJudiciary.getId().equals(courtScheduleJudiciary.getId()))
+                                            && scheduleJudiciary.getJudiciaryId().equals(courtScheduleJudiciary.getJudiciaryId()))
                                     .map(CourtScheduleJudiciary::getPosition)
                                     .findFirst()
                                     .ifPresent(updatedPosition ->
-                                            courtScheduleJudiciaryRepository.updateCourtScheduleJudiciaryPosition(updatedPosition, Instant.now(), courtScheduleJudiciary.getCourtScheduleId(), courtScheduleJudiciary.getId())
+                                            courtScheduleJudiciaryRepository.updateCourtScheduleJudiciaryPosition(updatedPosition, Instant.now(), courtScheduleJudiciary.getCourtScheduleId(), courtScheduleJudiciary.getJudiciaryId())
                                     );
                         }
                     }
