@@ -291,6 +291,123 @@ class ExtendMultidayHearingServiceTest {
         assertEquals("cs-fits", extendByOneDayOnto(List.of(full, fits)).getCourtScheduleId());
     }
 
+    // A business day missing INSIDE the held block (a non-sitting day whose booking listing released,
+    // then removed again) is booked back even when the requested end equals the block's last day —
+    // the end-date comparison alone cannot see it (STE ccm-22 hearing 78460625, 10/11/14 Dec 2026).
+
+    @Test
+    void fillsTheMissingInteriorDay_when_requestedEndEqualsTheLastHeldDay() {
+        final List<AllocatedListing> held = List.of(
+                allocation(LocalDate.of(2026, 12, 10)), allocation(LocalDate.of(2026, 12, 14)));
+        final List<AllocatedListing> afterFill = List.of(held.get(0),
+                allocation(LocalDate.of(2026, 12, 11)), held.get(1));
+        stubHeldThen(held, afterFill);
+        final CourtSchedule day11 = adSession(LocalDate.of(2026, 12, 11), 360);
+        when(courtScheduleRepository.findAdSessionsInRange(
+                eq(OU_CODE), eq(String.valueOf(COURT_ROOM_ID)), eq(BUSINESS_TYPE),
+                eq(LocalDate.of(2026, 12, 11)), eq(LocalDate.of(2026, 12, 11)), any()))
+                .thenReturn(List.of(day11));
+
+        final List<CourtSchedule> result = service.extend(HEARING_ID,
+                LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14), 1080, null, null, 360);
+
+        final org.mockito.ArgumentCaptor<AllocatedListing> saved = org.mockito.ArgumentCaptor.forClass(AllocatedListing.class);
+        verify(allocatedListingRepository, times(1)).save(saved.capture());
+        assertEquals("cs-cand-2026-12-11", saved.getValue().getCourtScheduleId());
+        assertEquals(360, saved.getValue().getDuration());
+        verify(allocatedListingRepository, never()).deleteByHearingIdAndSessionDateGreaterThan(anyString(), any());
+        assertEquals(3, result.size());
+    }
+
+    @Test
+    void noChange_when_onlyAWeekendSitsBetweenTheHeldDays() {
+        final List<AllocatedListing> held = List.of(
+                allocation(LocalDate.of(2026, 3, 6)), allocation(LocalDate.of(2026, 3, 9)));
+        when(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(HEARING_ID)).thenReturn(held);
+        when(courtScheduleRepository.getCourtSchedulesByIdList(any())).thenReturn(buildHydratedSchedules(held));
+
+        final List<CourtSchedule> result = service.extend(HEARING_ID,
+                LocalDate.of(2026, 3, 6), LocalDate.of(2026, 3, 9), 720, null, null, 360);
+
+        assertEquals(2, result.size());
+        verify(courtScheduleRepository, never()).findAdSessionsInRange(any(), any(), any(), any(), any(), any());
+        verify(allocatedListingRepository, never()).save(any());
+    }
+
+    @Test
+    void fillsTheInteriorGapAndExtendsTheTail_inOneSearch() {
+        final List<AllocatedListing> held = List.of(
+                allocation(LocalDate.of(2026, 3, 2)), allocation(LocalDate.of(2026, 3, 4)));
+        final List<AllocatedListing> afterFill = List.of(held.get(0), allocation(LocalDate.of(2026, 3, 3)),
+                held.get(1), allocation(LocalDate.of(2026, 3, 5)));
+        stubHeldThen(held, afterFill);
+        final CourtSchedule day3 = adSession(LocalDate.of(2026, 3, 3), 360);
+        final CourtSchedule day4 = adSession(LocalDate.of(2026, 3, 4), 360);
+        final CourtSchedule day5 = adSession(LocalDate.of(2026, 3, 5), 360);
+        when(courtScheduleRepository.findAdSessionsInRange(
+                eq(OU_CODE), eq(String.valueOf(COURT_ROOM_ID)), eq(BUSINESS_TYPE),
+                eq(LocalDate.of(2026, 3, 3)), eq(LocalDate.of(2026, 3, 5)), any()))
+                .thenReturn(List.of(day3, day4, day5));
+
+        final List<CourtSchedule> result = service.extend(HEARING_ID,
+                LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 5), 1440, null, null, 360);
+
+        final org.mockito.ArgumentCaptor<AllocatedListing> saved = org.mockito.ArgumentCaptor.forClass(AllocatedListing.class);
+        verify(allocatedListingRepository, times(2)).save(saved.capture());
+        assertEquals(List.of("cs-cand-2026-03-03", "cs-cand-2026-03-05"),
+                saved.getAllValues().stream().map(AllocatedListing::getCourtScheduleId).toList());
+        assertEquals(4, result.size());
+    }
+
+    @Test
+    void noAvailability_when_theInteriorGapDayHasNoSession() {
+        final List<AllocatedListing> held = List.of(
+                allocation(LocalDate.of(2026, 3, 2)), allocation(LocalDate.of(2026, 3, 4)));
+        when(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(HEARING_ID)).thenReturn(held);
+        when(courtScheduleRepository.getCourtSchedulesByIdList(any())).thenReturn(buildHydratedSchedules(held));
+        when(courtScheduleRepository.findAdSessionsInRange(
+                eq(OU_CODE), eq(String.valueOf(COURT_ROOM_ID)), eq(BUSINESS_TYPE),
+                eq(LocalDate.of(2026, 3, 3)), eq(LocalDate.of(2026, 3, 3)), any()))
+                .thenReturn(Collections.emptyList());
+
+        final ExtendMultidayHearingException e = assertThrows(ExtendMultidayHearingException.class,
+                () -> service.extend(HEARING_ID, LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 4), 1080, null, null, 360));
+
+        assertEquals(ExtendMultidayHearingException.ErrorCode.NO_AVAILABILITY, e.getErrorCode());
+        assertEquals(List.of(LocalDate.of(2026, 3, 3)), e.getUnavailableDates());
+        verify(allocatedListingRepository, never()).save(any());
+    }
+
+    @Test
+    void shrink_alsoFillsAGapInsideTheShrunkWindow() {
+        final List<AllocatedListing> held = List.of(allocation(LocalDate.of(2026, 3, 2)),
+                allocation(LocalDate.of(2026, 3, 4)), allocation(LocalDate.of(2026, 3, 5)));
+        final List<AllocatedListing> afterShrinkAndFill = List.of(held.get(0),
+                allocation(LocalDate.of(2026, 3, 3)), held.get(1));
+        stubHeldThen(held, afterShrinkAndFill);
+        final CourtSchedule day3 = adSession(LocalDate.of(2026, 3, 3), 360);
+        when(courtScheduleRepository.findAdSessionsInRange(
+                eq(OU_CODE), eq(String.valueOf(COURT_ROOM_ID)), eq(BUSINESS_TYPE),
+                eq(LocalDate.of(2026, 3, 3)), eq(LocalDate.of(2026, 3, 3)), any()))
+                .thenReturn(List.of(day3));
+
+        final List<CourtSchedule> result = service.extend(HEARING_ID,
+                LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 4), 1080, null, null, 360);
+
+        verify(allocatedListingRepository).deleteByHearingIdAndSessionDateGreaterThan(HEARING_ID, LocalDate.of(2026, 3, 4));
+        verify(allocatedListingRepository, times(1)).save(any(AllocatedListing.class));
+        assertEquals(3, result.size());
+    }
+
+    private void stubHeldThen(final List<AllocatedListing> held, final List<AllocatedListing> after) {
+        when(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(HEARING_ID))
+                .thenReturn(held)
+                .thenReturn(after);
+        when(courtScheduleRepository.getCourtSchedulesByIdList(any()))
+                .thenReturn(buildHydratedSchedules(held))
+                .thenReturn(buildHydratedSchedules(after));
+    }
+
     /** Extends the 3-day block (2..4 Mar 2026) to 5 Mar onto the given candidates; returns the saved tail row. */
     private AllocatedListing extendByOneDayOnto(final List<CourtSchedule> day5Candidates) {
         final List<AllocatedListing> postExtend = new ArrayList<>(existingAllocations);

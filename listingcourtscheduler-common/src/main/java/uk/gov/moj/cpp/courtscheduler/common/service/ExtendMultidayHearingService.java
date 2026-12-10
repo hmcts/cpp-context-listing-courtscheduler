@@ -23,7 +23,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -34,7 +36,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Handles extend / shrink / no-op of a CROWN multi-day booking against allocated_listings.
+ * Handles extend / shrink / no-op of a CROWN multi-day booking against allocated_listings. Any
+ * business day of the requested window the hearing holds no session on is booked — the tail beyond
+ * the last held day and any gap inside the block alike.
  *
  * Concurrency note: there is no row-level pessimistic lock on allocated_listings; the @Transactional
  * boundary on {@link #extend} relies on optimistic re-check semantics. Two concurrent extend calls
@@ -107,31 +111,75 @@ public class ExtendMultidayHearingService {
 
         final LocalDate maxDate = currentSchedules.get(currentSchedules.size() - 1).getSessionDate();
 
-        if (newEnd.equals(maxDate)) {
-            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, NO_CHANGE (newEnd == MAX)", Encode.forJava(hearingId));
+        final boolean shrink = newEnd.isBefore(maxDate);
+        if (shrink) {
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, SHRINK from {} to {}", Encode.forJava(hearingId), maxDate, newEnd);
+            allocatedListingRepository.deleteByHearingIdAndSessionDateGreaterThan(hearingId, newEnd);
+        }
+
+        // Every business day of the requested window the hearing holds no session on: interior gaps
+        // as well as the tail beyond the last held day. Comparing newEnd with MAX alone cannot see an
+        // interior gap — e.g. a non-sitting day whose booking was released, then removed again — so
+        // the block would stay one day short with no error.
+        final List<LocalDate> missingDays = missingBusinessDays(currentSchedules, newEnd);
+        if (missingDays.isEmpty()) {
+            if (shrink) {
+                return hydrateSchedules(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(hearingId));
+            }
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, NO_CHANGE (newEnd == MAX, no missing day)", Encode.forJava(hearingId));
             return currentSchedules;
         }
 
-        if (newEnd.isBefore(maxDate)) {
-            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, SHRINK from {} to {}", Encode.forJava(hearingId), maxDate, newEnd);
-            allocatedListingRepository.deleteByHearingIdAndSessionDateGreaterThan(hearingId, newEnd);
-            return hydrateSchedules(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(hearingId));
+        final List<LocalDate> interiorGaps = missingDays.stream().filter(day -> day.isBefore(maxDate)).toList();
+        if (!interiorGaps.isEmpty()) {
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, FILL_GAPS {} inside the held block {}..{}",
+                    Encode.forJava(hearingId), interiorGaps, minDate, maxDate);
         }
-
-        LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, EXTEND from {} to {} (requested duration {} mins, requestedCourtRoomId {})",
-                Encode.forJava(hearingId), maxDate, newEnd, durationInMinutes, Encode.forJava(requestedCourtRoomId));
-        return doExtend(hearingId, currentSchedules, maxDate, newEnd, requestedCourtRoomId, earliestHearingTime,
-                perDayMinutes > 0 ? perDayMinutes : FULL_DAY_DURATION_MINS);
+        if (newEnd.isAfter(maxDate)) {
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, EXTEND from {} to {} (requested duration {} mins, requestedCourtRoomId {})",
+                    Encode.forJava(hearingId), maxDate, newEnd, durationInMinutes, Encode.forJava(requestedCourtRoomId));
+        }
+        return bookMissingDays(hearingId, lastHeldSessionUpTo(currentSchedules, newEnd), missingDays,
+                requestedCourtRoomId, earliestHearingTime, perDayMinutes > 0 ? perDayMinutes : FULL_DAY_DURATION_MINS);
     }
 
-    private List<CourtSchedule> doExtend(final String hearingId,
-                                         final List<CourtSchedule> currentSchedules,
-                                         final LocalDate maxDate,
-                                         final LocalDate newEnd,
-                                         final String requestedCourtRoomId,
-                                         final String earliestHearingTime,
-                                         final int perDayMinutes) {
-        final CourtSchedule lastSession = currentSchedules.get(currentSchedules.size() - 1);
+    /**
+     * Business days from the block's first held day to {@code newEnd} inclusive with no held
+     * session. Weekends are never missing — the same business-day walk the fresh booking uses to
+     * decide a run is consecutive.
+     */
+    private static List<LocalDate> missingBusinessDays(final List<CourtSchedule> currentSchedules, final LocalDate newEnd) {
+        final Set<LocalDate> heldDates = currentSchedules.stream()
+                .map(CourtSchedule::getSessionDate)
+                .collect(Collectors.toSet());
+        final List<LocalDate> missing = new ArrayList<>();
+        LocalDate cursor = currentSchedules.get(0).getSessionDate();
+        while (!cursor.isAfter(newEnd)) {
+            if (!heldDates.contains(cursor)) {
+                missing.add(cursor);
+            }
+            cursor = getNextBusinessDay(cursor);
+        }
+        return missing;
+    }
+
+    /** The last held session inside the requested window — after a shrink, not the deleted tail. */
+    private static CourtSchedule lastHeldSessionUpTo(final List<CourtSchedule> currentSchedules, final LocalDate newEnd) {
+        CourtSchedule last = currentSchedules.get(0);
+        for (final CourtSchedule session : currentSchedules) {
+            if (!session.getSessionDate().isAfter(newEnd)) {
+                last = session;
+            }
+        }
+        return last;
+    }
+
+    private List<CourtSchedule> bookMissingDays(final String hearingId,
+                                                final CourtSchedule lastSession,
+                                                final List<LocalDate> missingDays,
+                                                final String requestedCourtRoomId,
+                                                final String earliestHearingTime,
+                                                final int perDayMinutes) {
         final String ouCode = lastSession.getOuCode();
         // Tail room: the caller-supplied main courtroom when present, else the block continues in
         // the last session's room. Both are court_schedule.court_room_id UUIDs — the previous
@@ -144,19 +192,20 @@ public class ExtendMultidayHearingService {
         // a block spanning two business types.
         final String businessType = lastSession.getBusinessType();
 
-        final List<LocalDate> tailDays = computeBusinessDays(maxDate, newEnd);
-
         // The tail matches the block's own draft state: extending an ALLOCATED block must only book
         // FINAL sessions — a draft tail session has no confirmed room and, downstream, ADR-005 would
         // strip the courtroom from EVERY hearing day of the hearing.
         final Boolean blockIsDraft = lastSession.getDraft();
         final List<CourtSchedule> candidates = courtScheduleRepository.findAdSessionsInRange(
-                ouCode, courtRoomId, businessType, tailDays.get(0), newEnd, blockIsDraft);
+                ouCode, courtRoomId, businessType, missingDays.get(0), missingDays.get(missingDays.size() - 1), blockIsDraft);
 
+        // The range can span days the hearing already holds (gap + tail in one search); only the
+        // missing days are booked.
         final Map<LocalDate, CourtSchedule> bookableByDate = pickBookablePerDay(candidates, perDayMinutes);
+        bookableByDate.keySet().retainAll(missingDays);
 
         final List<LocalDate> unavailable = new ArrayList<>();
-        for (final LocalDate day : tailDays) {
+        for (final LocalDate day : missingDays) {
             if (!bookableByDate.containsKey(day)) {
                 unavailable.add(day);
             }
@@ -164,26 +213,16 @@ public class ExtendMultidayHearingService {
         if (!unavailable.isEmpty()) {
             LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, NO_AVAILABILITY on {}", Encode.forJava(hearingId), unavailable);
             throw new ExtendMultidayHearingException(NO_AVAILABILITY,
-                    "Tail days unavailable: " + unavailable, unavailable);
+                    "Days unavailable: " + unavailable, unavailable);
         }
         logTailDaysBookedBeyondCapacity(hearingId, bookableByDate, perDayMinutes);
 
         final java.time.LocalTime userStartTime = parseUserStartTime(earliestHearingTime);
-        for (final LocalDate day : tailDays) {
+        for (final LocalDate day : missingDays) {
             insertAllocation(hearingId, bookableByDate.get(day), userStartTime, perDayMinutes);
         }
 
         return hydrateSchedules(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(hearingId));
-    }
-
-    private static List<LocalDate> computeBusinessDays(final LocalDate exclusiveStart, final LocalDate inclusiveEnd) {
-        final List<LocalDate> days = new ArrayList<>();
-        LocalDate cursor = getNextBusinessDay(exclusiveStart);
-        while (!cursor.isAfter(inclusiveEnd)) {
-            days.add(cursor);
-            cursor = getNextBusinessDay(cursor);
-        }
-        return days;
     }
 
     /**

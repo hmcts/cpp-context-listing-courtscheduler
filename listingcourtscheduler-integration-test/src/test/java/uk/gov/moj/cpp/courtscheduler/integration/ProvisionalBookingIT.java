@@ -50,6 +50,8 @@ class ProvisionalBookingIT extends AbstractIT {
     private static final String APPLICATION_VND_COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON = "application/vnd.courtscheduler.create.unconfirmed.booking+json";
     private static final String BOOKINGID = "bookingId";
     private static final String BOOKINGIDS = "{\"bookingIds\":[\"";
+    private static final String BOOKINGIDS_END = "\"]}";
+    private static final String STATUS = "status";
 
     private static final String RELATIVE_PATH = "/unconfirmedBooking";
 
@@ -351,14 +353,14 @@ class ProvisionalBookingIT extends AbstractIT {
 
         assertThat(bookingStatusOf(bookingId), is("LEGACY"));
         final JSONObject checkedAtShare = bookingStatusReservingIfExpired(bookingId);
-        assertThat(checkedAtShare.getString("status"), is("LEGACY"));
+        assertThat(checkedAtShare.getString(STATUS), is("LEGACY"));
         assertThat(checkedAtShare.getBoolean("safeToShare"), is(true));
         assertThat("a legacy booking is not re-booked", reservationsForBookingId(bookingId), hasSize(0));
         assertThat(availableSlots(courtScheduleId), is(5));
 
         deleteSession(courtScheduleId);
 
-        assertThat(bookingStatusReservingIfExpired(bookingId).getString("status"), is("LEGACY"));
+        assertThat(bookingStatusReservingIfExpired(bookingId).getString(STATUS), is("LEGACY"));
         assertThat("no provisional_booking row, nothing logged: still NOT_FOUND",
                 bookingStatusOf(UUID.randomUUID().toString()), is("NOT_FOUND"));
     }
@@ -411,7 +413,7 @@ class ProvisionalBookingIT extends AbstractIT {
         final String confirmedRowId = UUID.randomUUID().toString();
         databaseSeeder.insertAllocatedListing(confirmedListing(confirmedRowId, bookingId, confirmedSessionId));
 
-        final Response response = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + bookingId + "\"]}");
+        final Response response = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + bookingId + BOOKINGIDS_END);
         assertThat("release must be accepted: " + response.readEntity(String.class),
                 response.getStatus(), is(ACCEPTED.getStatusCode()));
 
@@ -425,7 +427,7 @@ class ProvisionalBookingIT extends AbstractIT {
         assertThat("the confirmed listing must still take its slot",
                 availableSlots(confirmedSessionId), is(4));
 
-        final Response again = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + UUID.randomUUID() + "\"]}");
+        final Response again = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + UUID.randomUUID() + BOOKINGIDS_END);
         assertThat("a repeat, with an unknown id, is a no-op", again.getStatus(), is(ACCEPTED.getStatusCode()));
         assertThat(availableSlots(heldSessionId), is(5));
         assertThat(databaseReader.allocatedListings().stream().filter(row -> confirmedRowId.equals(row.getId())).toList(),
@@ -473,17 +475,17 @@ class ProvisionalBookingIT extends AbstractIT {
         assertThat("the session must be full", availableSlots(courtScheduleId), is(0));
 
         final JSONObject refused = bookingStatusReservingIfExpired(bookingId);
-        assertThat(refused.getString("status"), is("EXPIRED"));
+        assertThat(refused.getString(STATUS), is("EXPIRED"));
         assertThat(refused.getBoolean("safeToShare"), is(false));
         assertThat("nothing may be held for it", reservationsForBookingId(bookingId), hasSize(0));
         assertThat("no slot may be taken over capacity", availableSlots(courtScheduleId), is(0));
 
-        final Response released = releaseBookings(BOOKINGIDS + otherBookings.get(0) + "\"]}");
+        final Response released = releaseBookings(BOOKINGIDS + otherBookings.get(0) + BOOKINGIDS_END);
         assertThat(released.getStatus(), is(ACCEPTED.getStatusCode()));
         assertThat(availableSlots(courtScheduleId), is(1));
 
         final JSONObject rebooked = bookingStatusReservingIfExpired(bookingId);
-        assertThat(rebooked.getString("status"), is("REBOOKED"));
+        assertThat(rebooked.getString(STATUS), is("REBOOKED"));
         assertThat(rebooked.getBoolean("safeToShare"), is(true));
         assertThat("re-booked under the same booking id", reservationsForBookingId(bookingId), hasSize(1));
         assertThat(availableSlots(courtScheduleId), is(0));
@@ -667,10 +669,10 @@ class ProvisionalBookingIT extends AbstractIT {
     private String bookingStatusOf(final String bookingId) {
         final Response response = postCommand("/unconfirmedBooking/status",
                 "application/vnd.courtscheduler.query.booking.status+json", SYSTEM_USER_ID,
-                BOOKINGIDS + bookingId + "\"]}");
+                BOOKINGIDS + bookingId + BOOKINGIDS_END);
         final String body = response.readEntity(String.class);
         assertThat("booking-status query must succeed: " + body, response.getStatus(), is(OK.getStatusCode()));
-        return new JSONObject(body).getJSONArray("bookings").getJSONObject(0).getString("status");
+        return new JSONObject(body).getJSONArray("bookings").getJSONObject(0).getString(STATUS);
     }
 
 }
