@@ -515,6 +515,85 @@ class MultiDaySearchAndBookIT extends AbstractIT {
                 containsInAnyOrder(BTX_2, BTX_2, BTX_2));
     }
 
+    // A non-sitting day added then removed again on update-hearing-for-listing: the block lost its
+    // middle day's row in between, so the same-start, same-end resize must book the missing day
+    // back rather than answer NO_CHANGE (STE ccm-22 hearing 78460625: Thu, Fri, Mon).
+    @Test
+    void shouldBookBackTheMissingMiddleDayWhenTheRequestedWindowIsUnchanged() throws Exception {
+        final String roomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate thursday = ANCHOR_MONDAY.plusDays(3);
+        final LocalDate friday = ANCHOR_MONDAY.plusDays(4);
+        final LocalDate monday = ANCHOR_MONDAY.plusDays(7);
+
+        final String thursdayId = seedSession(thursday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        final String fridayId = seedSession(friday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        final String mondayId = seedSession(monday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        databaseSeeder.insertAllocatedListing(allocatedListing(thursdayId, hearingId, 360));
+        databaseSeeder.insertAllocatedListing(allocatedListing(mondayId, hearingId, 360));
+
+        final Response response = callCrown(thursdayId, CENTRE_A, thursday, monday, roomId, 1080, hearingId);
+
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        assertThat(extractCourtScheduleIds(body(response)), contains(thursdayId, fridayId, mondayId));
+        assertThat("the missing Friday is booked; the weekend is not a gap",
+                bookedCourtScheduleIds(hearingId), containsInAnyOrder(thursdayId, fridayId, mondayId));
+    }
+
+    // SPRDT-1795: the same when two non-sitting days of a 5-day block are removed at once — both
+    // missing days are booked back in one search.
+    @Test
+    void shouldBookBackEveryMissingDayWhenTwoNonSittingDaysAreRemoved() throws Exception {
+        final String roomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final List<String> weekIds = new java.util.ArrayList<>();
+        for (int day = 0; day < 5; day++) {
+            weekIds.add(seedSession(ANCHOR_MONDAY.plusDays(day), roomId, BTX_2, CENTRE_A, OU_A, false, false, 360));
+        }
+        databaseSeeder.insertAllocatedListing(allocatedListing(weekIds.get(0), hearingId, 360));
+        databaseSeeder.insertAllocatedListing(allocatedListing(weekIds.get(2), hearingId, 360));
+        databaseSeeder.insertAllocatedListing(allocatedListing(weekIds.get(4), hearingId, 360));
+
+        final Response response = callCrown(weekIds.get(0), CENTRE_A, ANCHOR_MONDAY, ANCHOR_MONDAY.plusDays(4), roomId, 1800, hearingId);
+
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        assertThat(extractCourtScheduleIds(body(response)), contains(weekIds.toArray(new String[0])));
+        assertThat("the missing Tuesday and Thursday are booked", bookedCourtScheduleIds(hearingId),
+                containsInAnyOrder(weekIds.toArray(new String[0])));
+    }
+
+    // SPRDT-1795 end to end, through the calls listing makes for each update-hearing-for-listing:
+    // book Thu/Fri/Mon, make Friday non-sitting, then remove the non-sitting day again.
+    @Test
+    void shouldKeepOrBookBackTheNonSittingDaysSessionAcrossTheUpdateHearingCalls() throws Exception {
+        final String roomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate thursday = ANCHOR_MONDAY.plusDays(3);
+        final LocalDate monday = ANCHOR_MONDAY.plusDays(7);
+        final String thursdayId = seedSession(thursday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        final String fridayId = seedSession(ANCHOR_MONDAY.plusDays(4), roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        final String mondayId = seedSession(monday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+
+        assertThat(callCrown(thursdayId, CENTRE_A, thursday, monday, roomId, 1080, hearingId).getStatus(), is(OK.getStatusCode()));
+        assertThat(bookedCourtScheduleIds(hearingId), containsInAnyOrder(thursdayId, fridayId, mondayId));
+
+        // Friday made non-sitting, listing as fixed: the re-list names Friday's session too, so it stays booked.
+        assertThat(callCrown(thursdayId, CENTRE_A, thursday, monday, roomId, 1080, hearingId).getStatus(), is(OK.getStatusCode()));
+        assertThat(listHearingInSessions(hearingId, thursdayId, fridayId, mondayId).getStatus(), is(OK.getStatusCode()));
+        assertThat("the non-sitting day's booking is kept", bookedCourtScheduleIds(hearingId),
+                containsInAnyOrder(thursdayId, fridayId, mondayId));
+
+        // A re-list from a listing build without that fix leaves Friday out and releases its booking.
+        assertThat(listHearingInSessions(hearingId, thursdayId, mondayId).getStatus(), is(OK.getStatusCode()));
+        assertThat(bookedCourtScheduleIds(hearingId), containsInAnyOrder(thursdayId, mondayId));
+
+        // Non-sitting day removed: the unchanged window books Friday back.
+        final Response response = callCrown(thursdayId, CENTRE_A, thursday, monday, roomId, 1080, hearingId);
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        assertThat(extractCourtScheduleIds(body(response)), contains(thursdayId, fridayId, mondayId));
+        assertThat(bookedCourtScheduleIds(hearingId), containsInAnyOrder(thursdayId, fridayId, mondayId));
+    }
+
     @Test
     void shouldNotMoveBlockOntoARunThatChangesBusinessTypeAfterTheNewAnchor() throws Exception {
         final String blockRoomId = UUID.randomUUID().toString();
@@ -784,6 +863,22 @@ class MultiDaySearchAndBookIT extends AbstractIT {
 
     private Response postCrown(final JsonObjectBuilder payload, final String hearingId) {
         return postCommand("/hearings/" + hearingId, ACCEPT, SYSTEM_USER_ID, payload.build().toString());
+    }
+
+    /** list.hearings-in-sessions for one hearing: listing's re-list, which replaces the hearing's allocation. */
+    private Response listHearingInSessions(final String hearingId, final String... courtScheduleIds) {
+        final jakarta.json.JsonArrayBuilder sessions = Json.createArrayBuilder();
+        for (final String courtScheduleId : courtScheduleIds) {
+            sessions.add(Json.createObjectBuilder()
+                    .add("courtScheduleId", courtScheduleId)
+                    .add("durationInMinutes", 360));
+        }
+        final String payload = Json.createObjectBuilder()
+                .add("hearingSlots", Json.createArrayBuilder().add(Json.createObjectBuilder()
+                        .add("hearingId", hearingId)
+                        .add("courtScheduleIds", sessions)))
+                .build().toString();
+        return postCommand("/hearings", "application/vnd.courtscheduler.list.hearings-in-sessions+json", SYSTEM_USER_ID, payload);
     }
 
     private List<String> bookedCourtScheduleIds(final String hearingId) {
