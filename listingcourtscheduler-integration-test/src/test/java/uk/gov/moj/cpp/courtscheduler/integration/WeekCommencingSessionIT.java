@@ -965,6 +965,75 @@ class WeekCommencingSessionIT extends AbstractIT {
         }
     }
 
+    // ---- booking and re-list tests ----
+
+    /**
+     * C1: w/c → allocated transition via {@code POST /hearings} (courtscheduler.list.hearings-in-sessions).
+     *
+     * <p>When the listing handler's {@code decidedBySession} strips the week-commencing fields and
+     * picks a fixed session day, it calls {@code listHearingInCourtSessions} which posts to this
+     * endpoint. The courtscheduler must:
+     * <ul>
+     *   <li>release the capacity from the original w/c session ({@code minutesLeft} restored), and</li>
+     *   <li>tag the new booking {@code source=MOVE} because a prior allocation existed.</li>
+     * </ul>
+     */
+    @Test
+    void shouldReleaseWeekCommencingCapacityAndBookOnFixedSessionWhenHearingIsReListed() throws SQLException {
+        assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
+        final CourtSchedule wcSession = databaseReader.courtSchedules().stream()
+                .filter(CourtSchedule::isWeekCommencing)
+                .findFirst()
+                .orElseThrow();
+
+        final String hearingId = UUID.randomUUID().toString();
+        final AllocatedListing wcBooking = new AllocatedListing();
+        wcBooking.setId(UUID.randomUUID().toString());
+        wcBooking.setBookingId(UUID.randomUUID().toString());
+        wcBooking.setCourtScheduleId(wcSession.getCourtScheduleId());
+        wcBooking.setHearingId(hearingId);
+        wcBooking.setCourtRoomId(1);
+        wcBooking.setHearingStartTime(wcSession.getSessionDate().atTime(10, 0).toInstant(ZoneOffset.UTC));
+        wcBooking.setDuration(BOOKING_DURATION_MINUTES);
+        wcBooking.setOucode(wcSession.getOuCode());
+        wcBooking.setRotaBusinessType(DURATION_BASED_BUSINESS_TYPE);
+        databaseSeeder.insertAllocatedListing(wcBooking);
+
+        assertThat("seeded booking must reduce available minutes",
+                databaseReader.minutesLeft(wcSession.getCourtScheduleId()),
+                is(CAPACITY_FIVE_DAYS - BOOKING_DURATION_MINUTES));
+
+        final LocalDate fixedSessionDate = nextMonday.plusWeeks(2);
+        final String fixedSessionId = seedOrdinaryDraftSession(fixedSessionDate);
+
+        final String payload = String.format(
+                "{\"hearingSlots\":[{\"hearingId\":\"%s\",\"bookingId\":\"%s\",\"courtScheduleIds\":"
+                        + "[{\"courtScheduleId\":\"%s\",\"hearingStartTime\":\"%sT10:00:00.000Z\","
+                        + "\"durationInMinutes\":%d}]}]}",
+                hearingId, UUID.randomUUID(), fixedSessionId, fixedSessionDate, BOOKING_DURATION_MINUTES);
+
+        try (Response response = postCommand("/hearings",
+                "application/vnd.courtscheduler.list.hearings-in-sessions+json", SYSTEM_USER_ID, payload)) {
+            assertThat(response.readEntity(String.class), response.getStatus(), is(OK.getStatusCode()));
+        }
+
+        assertThat("w/c capacity must be restored when hearing is re-listed on a fixed session",
+                databaseReader.minutesLeft(wcSession.getCourtScheduleId()),
+                is(CAPACITY_FIVE_DAYS));
+
+        final List<AllocatedListing> bookings = databaseReader.allocatedListings().stream()
+                .filter(al -> hearingId.equals(al.getHearingId()))
+                .toList();
+        assertThat("the hearing must have exactly one booking after re-list", bookings, hasSize(1));
+        assertThat("the hearing must be booked on the fixed (non-w/c) session",
+                bookings.get(0).getCourtScheduleId(), is(fixedSessionId));
+        assertThat("a re-list that replaces an existing allocation must be tagged MOVE",
+                bookings.get(0).getSource(), is("MOVE"));
+        assertThat("fixed session capacity must be decremented by the hearing duration on allocation",
+                databaseReader.minutesLeft(fixedSessionId),
+                is(360 - BOOKING_DURATION_MINUTES));
+    }
+
     private CourtSchedule weekCommencingSession(final String id, final LocalDate sessionDate) {
         final CourtSchedule session = RANDOM.nextObject(CourtSchedule.class);
         session.setCourtScheduleId(id);
