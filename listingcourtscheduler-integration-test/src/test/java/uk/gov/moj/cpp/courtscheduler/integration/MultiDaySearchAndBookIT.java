@@ -62,6 +62,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
     private static final LocalDate ANCHOR_MONDAY = LocalDate.now().plusDays(daysUntilNextMonday()).plusDays(7);
 
     private static final String CENTRE_A = "centre-A";
+    private static final String COURT_SCHEDULE_ID = "courtScheduleId";
 
     // --- Gap #1 + #14: end-to-end happy path returns N courtScheduleIds INCLUDING the anchor ---
 
@@ -792,7 +793,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
                 .add("courtCentreId", CENTRE_A)
                 .add("hearingDate", ANCHOR_MONDAY.toString())
                 .add("durationInMinutes", 1080)
-                .add("courtScheduleId", UUID.randomUUID().toString())
+                .add(COURT_SCHEDULE_ID, UUID.randomUUID().toString())
                 .build();
         final JsonObjectBuilder b = Json.createObjectBuilder();
         full.forEach((k, v) -> {
@@ -836,7 +837,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
                                                   final LocalDate hearingDate,
                                                   final int durationInMinutes) {
         return basePayload(courtCentreId, hearingDate, durationInMinutes)
-                .add("courtScheduleId", anchorCourtScheduleId);
+                .add(COURT_SCHEDULE_ID, anchorCourtScheduleId);
     }
 
     /** The update-hearing-for-listing shape without an anchor: window, total minutes and the main courtroom. */
@@ -870,7 +871,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         final jakarta.json.JsonArrayBuilder sessions = Json.createArrayBuilder();
         for (final String courtScheduleId : courtScheduleIds) {
             sessions.add(Json.createObjectBuilder()
-                    .add("courtScheduleId", courtScheduleId)
+                    .add(COURT_SCHEDULE_ID, courtScheduleId)
                     .add("durationInMinutes", 360));
         }
         final String payload = Json.createObjectBuilder()
@@ -908,7 +909,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         }
         final JsonArray arr = json.getJsonArray("sessions");
         return arr.getValuesAs(JsonObject.class).stream()
-                .map(o -> o.getString("courtScheduleId"))
+                .map(o -> o.getString(COURT_SCHEDULE_ID))
                 .collect(Collectors.toList());
     }
 
