@@ -489,6 +489,93 @@ class ProvisionalBookingIT extends AbstractIT {
         assertThat(availableSlots(courtScheduleId), is(0));
     }
 
+    /**
+     * POST /unconfirmedBooking/bulk: each booking stands alone. One whose session does not exist
+     * fails, with its reason, and takes nothing; one that was released cannot be reused; the good
+     * one is still reserved under exactly the id sent, its slot taken. Only failures come back.
+     */
+    @Test
+    void shouldReserveEachBulkBookingOnItsOwnAndReportOnlyTheFailures() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+        final String goodBookingId = UUID.randomUUID().toString();
+        final String noSessionBookingId = UUID.randomUUID().toString();
+        final String releasedBookingId = reserveOneSession(courtScheduleId);
+        assertThat(releaseBookings(BOOKINGIDS + releasedBookingId + "\"]}").getStatus(), is(ACCEPTED.getStatusCode()));
+        assertThat(availableSlots(courtScheduleId), is(5));
+
+        final Response response = bulkBook(bulkPayload(Map.of(
+                goodBookingId, courtScheduleId,
+                noSessionBookingId, UUID.randomUUID().toString(),
+                releasedBookingId, courtScheduleId)));
+
+        final String body = response.readEntity(String.class);
+        assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+        final Map<String, String> failures = failuresOf(body);
+        assertThat(body, failures.keySet(), is(java.util.Set.of(noSessionBookingId, releasedBookingId)));
+        assertThat(failures.get(noSessionBookingId), org.hamcrest.Matchers.containsString("No session found"));
+        assertThat(failures.get(releasedBookingId), org.hamcrest.Matchers.containsString("cannot be reused"));
+
+        assertThat("reserved under exactly the id sent", reservationsForBookingId(goodBookingId), hasSize(1));
+        assertThat(reservationsForBookingId(noSessionBookingId), hasSize(0));
+        assertThat(reservationsForBookingId(releasedBookingId), hasSize(0));
+        assertThat("only the good booking takes a slot", availableSlots(courtScheduleId), is(4));
+    }
+
+    @Test
+    void shouldAnswerABulkRequestWhereEverythingSucceedsWithAnEmptyFailedBookings() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+
+        final Response response = bulkBook(bulkPayload(Map.of(
+                UUID.randomUUID().toString(), courtScheduleId,
+                UUID.randomUUID().toString(), courtScheduleId)));
+
+        final String body = response.readEntity(String.class);
+        assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+        assertThat(body, failuresOf(body).isEmpty(), is(true));
+        assertThat(availableSlots(courtScheduleId), is(3));
+    }
+
+    @Test
+    void shouldRefuseABulkRequestWithARepeatedBookingId() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+        final String bookingId = UUID.randomUUID().toString();
+        final String slots = "\"provisionalSlots\":[{\"courtScheduleId\":\"" + courtScheduleId
+                + "\",\"hearingStartTime\":\"2020-01-01T11:00:00.000Z\",\"duration\":60}]";
+        final String booking = "{\"bookingId\":\"" + bookingId + "\"," + slots + "}";
+
+        final Response response = bulkBook("{\"bookings\":[" + booking + "," + booking + "]}");
+
+        assertThat(response.getStatus(), is(BAD_REQUEST.getStatusCode()));
+        assertThat("nothing is reserved when the request is refused", availableSlots(courtScheduleId), is(5));
+    }
+
+    private Response bulkBook(final String payload) {
+        return postCommand(RELATIVE_PATH + "/bulk",
+                "application/vnd.courtscheduler.create.bulk.unconfirmed.bookings+json", SYSTEM_USER_ID, payload);
+    }
+
+    /** One booking per entry: bookingId to the one session it picks, with the fixture's slot shape. */
+    private static String bulkPayload(final Map<String, String> sessionByBookingId) {
+        final org.json.JSONArray bookings = new org.json.JSONArray();
+        sessionByBookingId.forEach((bookingId, courtScheduleId) -> bookings.put(
+                new JSONObject(getPayload(COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON)
+                        .replace(COURTSCHEDULER_ID_PLACEHOLDER, courtScheduleId))
+                        .put(BOOKINGID, bookingId)));
+        return new JSONObject().put("bookings", bookings).toString();
+    }
+
+    private static Map<String, String> failuresOf(final String body) {
+        final org.json.JSONArray failed = new JSONObject(body).getJSONArray("failedBookings");
+        final Map<String, String> failures = new java.util.HashMap<>();
+        for (int i = 0; i < failed.length(); i++) {
+            failures.put(failed.getJSONObject(i).getString(BOOKINGID), failed.getJSONObject(i).getString("error"));
+        }
+        return failures;
+    }
+
     /** A first pick of {@code session} at 10:00 on its own date, so that a re-book of it is not refused as past. */
     private String reserveOneSessionOnItsDate(final CourtSchedule session) {
         final JSONObject payload = new JSONObject(getPayload(COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON)

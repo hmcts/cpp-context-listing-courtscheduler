@@ -514,6 +514,33 @@ protocols: [ HTTP, HTTPS ]
             example: !include json/courtscheduler.get.unconfirmed.booking.json
             schema:  !include json/schema/courtscheduler.get.unconfirmed.booking.json
 
+/unconfirmedBooking/bulk:
+  post:
+    description:  |
+      Bulk form of POST /unconfirmedBooking: reserves many bookings in one call. Each booking is
+      reserved in its own transaction, all or nothing within the booking, so one booking that
+      cannot be held never undoes another. Every booking carries a bookingId and is reserved under
+      exactly that id: a new id, or one still holding only unconfirmed holds (a re-pick). An id
+      that is confirmed, or whose holds were released or expired, fails. bookingIds must be
+      unique within the request (400 otherwise). Always 200 once the request is well formed; the
+      response lists only the bookings that failed, each with the reason, so an empty
+      failedBookings means every booking was reserved.
+      ...
+        (mapping):
+            requestType: application/vnd.courtscheduler.create.bulk.unconfirmed.bookings+json
+            name: courtscheduler.create.bulk.unconfirmed.bookings
+      ...
+    body:
+      application/vnd.courtscheduler.create.bulk.unconfirmed.bookings+json:
+        schema:  !include json/schema/courtscheduler.create.bulk.unconfirmed.bookings.json
+        example:  !include json/courtscheduler.create.bulk.unconfirmed.bookings.json
+    responses:
+      200:
+        body:
+          application/vnd.courtscheduler.create.bulk.unconfirmed.bookings.response+json:
+            example: !include json/courtscheduler.create.bulk.unconfirmed.bookings.response.json
+            schema:  !include json/schema/courtscheduler.create.bulk.unconfirmed.bookings.response.json
+
 /unconfirmedBooking/status:
   post:
     description:  |

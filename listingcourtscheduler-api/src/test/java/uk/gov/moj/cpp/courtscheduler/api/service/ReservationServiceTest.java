@@ -233,6 +233,59 @@ class ReservationServiceTest {
     }
 
     // -----------------------------------------------------------------------
+    // POST /unconfirmedBooking/bulk: reserved under exactly the id given, or refused - never a
+    // minted id, since the bulk response reports only failures.
+    // -----------------------------------------------------------------------
+
+    @Test
+    void givenBooking_shouldReserveANeverSeenIdAsIs() {
+        givenSessionExists();
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of());
+        when(bookingLogRepository.findLatestEvent(BOOKING_ID)).thenReturn(List.of());
+        when(courtScheduleRepository.saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(new Result().msg(SUCCESS).success(true));
+
+        reservationService.reserveAllUnderGivenBooking(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60)));
+
+        assertThat(persistedBookingIds(), is(List.of(BOOKING_ID)));
+    }
+
+    @Test
+    void givenBooking_shouldReservePickOverAnIdStillHoldingOnlyUnconfirmedHolds() {
+        givenSessionExists();
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of(unconfirmedHold()));
+        when(courtScheduleRepository.saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(new Result().msg(SUCCESS).success(true));
+
+        reservationService.reserveAllUnderGivenBooking(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60)));
+
+        verify(courtScheduleRepository).releaseReservationsForBooking(BOOKING_ID);
+        assertThat(persistedBookingIds(), is(List.of(BOOKING_ID)));
+    }
+
+    @Test
+    void givenBooking_shouldRefuseAConfirmedIdRatherThanMintANewOne() {
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of(confirmedListing()));
+
+        assertThrows(ConfirmedBookingExistsException.class,
+                () -> reservationService.reserveAllUnderGivenBooking(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60))));
+
+        verify(courtScheduleRepository, never()).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    /** Released or expired: progression may still hold the id against its old session. */
+    @Test
+    void givenBooking_shouldRefuseAnIdWithNoRowsButABookingLogHistory() {
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of());
+        when(bookingLogRepository.findLatestEvent(BOOKING_ID))
+                .thenReturn(List.of(logged(BookingState.EXPIRED, CS_A, FUTURE_START, 30)));
+
+        final ValidationException thrown = assertThrows(ValidationException.class,
+                () -> reservationService.reserveAllUnderGivenBooking(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60))));
+
+        assertThat(thrown.getReason(), containsString("cannot be reused"));
+        verify(courtScheduleRepository, never()).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    // -----------------------------------------------------------------------
     // LPT-2592: courtscheduler, not the UI, decides whether a re-pick keeps its booking id.
     // Only a booking that is still nothing but unconfirmed holds is kept; anything else - already
     // confirmed, partly confirmed, released, expired, unknown - gets a fresh id.

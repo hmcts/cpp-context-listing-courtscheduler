@@ -3,6 +3,7 @@ package uk.gov.moj.cpp.courtscheduler.api.service;
 import static org.apache.commons.collections.CollectionUtils.isNotEmpty;
 import static uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant.PROVISIONAL_SLOTS;
 
+import uk.gov.moj.cpp.courtscheduler.api.validator.ProvisionalBookingApiValidator;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.BookingState;
 import uk.gov.moj.cpp.courtscheduler.common.converter.ListToJsonArrayConverter;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingInfo;
@@ -24,6 +25,7 @@ import java.util.stream.Stream;
 
 import org.owasp.encoder.Encode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
@@ -55,6 +57,9 @@ public class ProvisionalBookingService {
             Set.of(STATUS_RESERVED, STATUS_REBOOKED, STATUS_SHARED, STATUS_SURPLUS, STATUS_UNLISTED, STATUS_LEGACY);
     private static final String REASON_DROPPED_FROM_DRAFT = "DROPPED_FROM_DRAFT";
     private static final String REASON_SURPLUS = "SURPLUS";
+    private static final String FAILED_BOOKINGS = "failedBookings";
+    private static final String ERROR = "error";
+    private static final String ERROR_MESSAGE = "errorMessage";
     @Inject
     private ProvisionalBookingRepository provisionalBookingRepository;
     @Inject
@@ -65,6 +70,8 @@ public class ProvisionalBookingService {
     private AllocatedListingRepository allocatedListingRepository;
     @Inject
     private BookingLogRepository bookingLogRepository;
+    @Inject
+    private ProvisionalBookingApiValidator provisionalBookingApiValidator;
     private final ListToJsonArrayConverter<ProvisionalBookingInfo> listToJsonArrayConverter = new ListToJsonArrayConverter<>();
 
     /**
@@ -90,6 +97,56 @@ public class ProvisionalBookingService {
         return Json.createObjectBuilder()
                 .add(BOOKING_ID, bookingId)
                 .build();
+    }
+
+    /**
+     * POST /unconfirmedBooking/bulk: reserves each booking under exactly its own bookingId and
+     * answers with the ones that failed, each with its reason - an empty {@code failedBookings}
+     * means every booking was reserved. The caller has already refused a missing or repeated id.
+     *
+     * <p>Each booking is validated (the single endpoint's rules) and reserved on its own: an
+     * invalid booking fails without being reserved, and a valid one goes to
+     * {@link ReservationService#reserveAllUnderGivenBooking}, through its proxy, so it gets a
+     * transaction of its own - all or nothing within the booking, as for the single endpoint.
+     *
+     * <p>No transaction here, deliberately, as for {@link #getBookingStatus}: under this class's
+     * default the reservations would join one shared transaction, and the first booking that
+     * could not be held would mark it rollback-only, undoing every booking reserved before it.
+     */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public JsonObject bookProvisionalSlotsInBulk(final List<ProvisionalBookingSlots> bookings) {
+        final JsonArrayBuilder failedBookings = Json.createArrayBuilder();
+        for (final ProvisionalBookingSlots booking : bookings) {
+            failureOf(booking).ifPresent(error -> failedBookings.add(Json.createObjectBuilder()
+                    .add(BOOKING_ID, booking.getBookingId())
+                    .add(ERROR, error)));
+        }
+        return Json.createObjectBuilder().add(FAILED_BOOKINGS, failedBookings).build();
+    }
+
+    // Deliberate: a failure of ANY kind must stay with its own booking. Escaping here would fail
+    // the whole call with an error, though the bookings reserved before it are committed - and the
+    // caller, told nothing about them, could not tell which.
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private Optional<String> failureOf(final ProvisionalBookingSlots booking) {
+        final JsonObject invalid = provisionalBookingApiValidator.createProvisionalBookingValidation(booking);
+        if (!invalid.isEmpty()) {
+            return Optional.of(invalid.getString(ERROR_MESSAGE, invalid.toString()));
+        }
+        try {
+            reservationService.reserveAllUnderGivenBooking(booking.getBookingId(), booking.getProvisionalSlots());
+            return Optional.empty();
+        } catch (final RuntimeException refused) {
+            LOGGER.warn("Bulk booking {} could not be reserved: {}",
+                    Encode.forJava(booking.getBookingId()), Encode.forJava(String.valueOf(refused.getMessage())));
+            return Optional.of(reasonFor(refused));
+        }
+    }
+
+    private static String reasonFor(final RuntimeException refused) {
+        // ResponseStatusException (our ValidationException) prefixes getMessage() with the status.
+        final String reason = refused instanceof ResponseStatusException status ? status.getReason() : refused.getMessage();
+        return reason == null ? refused.getClass().getSimpleName() : reason;
     }
 
     /**
