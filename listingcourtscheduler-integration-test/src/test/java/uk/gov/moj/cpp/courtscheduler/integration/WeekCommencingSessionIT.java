@@ -600,7 +600,7 @@ class WeekCommencingSessionIT extends AbstractIT {
                 .add(BUSINESS_TYPE, DURATION_BASED_BUSINESS_TYPE)
                 .add(CAPACITY_IN_MINUTES, UPDATED_CAPACITY)
                 .build().toString();
-        try (Response response = putCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, payloadWithoutOverbooking)) {
+        try (Response response = postCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, payloadWithoutOverbooking)) {
             assertThat(response.readEntity(String.class), response.getStatus(), is(ACCEPTED.getStatusCode()));
         }
 
@@ -639,7 +639,7 @@ class WeekCommencingSessionIT extends AbstractIT {
                 .add(CAPACITY_IN_MINUTES, CAPACITY_FIVE_DAYS)
                 .add(IS_OVERBOOKING_ALLOWED, false)
                 .build().toString();
-        try (Response response = putCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, missingBusinessType)) {
+        try (Response response = postCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, missingBusinessType)) {
             assertThat(response.getStatus(), is(BAD_REQUEST.getStatusCode()));
             assertThat(response.readEntity(String.class), containsString(BUSINESS_TYPE));
         }
@@ -650,7 +650,7 @@ class WeekCommencingSessionIT extends AbstractIT {
         assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
         final CourtSchedule first = databaseReader.courtSchedules().getFirst();
 
-        try (Response response = putCommand(URL, UPDATE_CONTENT_TYPE, IntegrationTestBase.DENIED_USER_ID,
+        try (Response response = postCommand(URL, UPDATE_CONTENT_TYPE, IntegrationTestBase.DENIED_USER_ID,
                 updateRequest(first.getCourtScheduleId(), DURATION_BASED_BUSINESS_TYPE, UPDATED_CAPACITY, false).build().toString())) {
             assertThat(response.getStatus(), is(FORBIDDEN.getStatusCode()));
         }
@@ -667,7 +667,7 @@ class WeekCommencingSessionIT extends AbstractIT {
     }
 
     private Response update(final JsonObjectBuilder body) {
-        return putCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, body.build().toString());
+        return postCommand(URL, UPDATE_CONTENT_TYPE, USER_ID, body.build().toString());
     }
 
     private static JsonObjectBuilder updateRequest(final String courtScheduleId, final String businessType,
