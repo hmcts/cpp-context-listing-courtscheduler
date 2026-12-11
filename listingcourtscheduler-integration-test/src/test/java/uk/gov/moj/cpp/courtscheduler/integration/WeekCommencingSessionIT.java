@@ -32,7 +32,6 @@ import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED;
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_USE_WC_ENDPOINT;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.combineDateAndTime;
-
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 
@@ -965,19 +964,6 @@ class WeekCommencingSessionIT extends AbstractIT {
         }
     }
 
-    // ---- booking and re-list tests ----
-
-    /**
-     * C1: w/c → allocated transition via {@code POST /hearings} (courtscheduler.list.hearings-in-sessions).
-     *
-     * <p>When the listing handler's {@code decidedBySession} strips the week-commencing fields and
-     * picks a fixed session day, it calls {@code listHearingInCourtSessions} which posts to this
-     * endpoint. The courtscheduler must:
-     * <ul>
-     *   <li>release the capacity from the original w/c session ({@code minutesLeft} restored), and</li>
-     *   <li>tag the new booking {@code source=MOVE} because a prior allocation existed.</li>
-     * </ul>
-     */
     @Test
     void shouldReleaseWeekCommencingCapacityAndBookOnFixedSessionWhenHearingIsReListed() throws SQLException {
         assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
