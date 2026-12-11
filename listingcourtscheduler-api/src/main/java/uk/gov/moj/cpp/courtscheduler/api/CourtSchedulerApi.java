@@ -142,6 +142,8 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     private static final String MAGS_SAB_MT = "application/vnd.courtscheduler.mags.search.and.book";
     private static final String MOVE_PAST_MT = "application/vnd.courtscheduler.move-hearing-to-past-date";
     private static final String CHANGE_ROOM_MULTIDAY_MT = "application/vnd.courtscheduler.change-court-room-for-multiday-hearing";
+    private static final String CREATE_WC_MT = "application/vnd.courtscheduler.create-week-commencing.sessions";
+    private static final String UPDATE_WC_MT = "application/vnd.courtscheduler.update-week-commencing.session";
     private static final String CROWN_JURISDICTION = "CROWN";
     private static final String FUTURE_DATE_NOT_ALLOWED = "FUTURE_DATE_NOT_ALLOWED";
     private static final String MULTI_DAY_NOT_ALLOWED = "MULTI_DAY_NOT_ALLOWED";
@@ -279,18 +281,31 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     }
 
     @Override
-    public ResponseEntity<Void> postWeekCommencingSession(final WeekCommencingCreateRequest body) {
-        final String sanitizedBodyForLog = StringUtils.replaceChars(String.valueOf(body), "\r\n", "  ");
+    public ResponseEntity<Void> postWeekCommencingSession(final Map<String, Object> body) {
+        final String contentType = request.getContentType() == null ? "" : request.getContentType();
+        if (contentType.contains(CREATE_WC_MT)) {
+            return createWeekCommencingSession(body);
+        }
+        if (contentType.contains(UPDATE_WC_MT)) {
+            return updateWeekCommencingSession(body);
+        }
+        throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Unsupported Content-Type for /session/weekCommencing: " + contentType);
+    }
+
+    private ResponseEntity<Void> createWeekCommencingSession(final Map<String, Object> body) {
+        final WeekCommencingCreateRequest createBody = lenientObjectMapper.convertValue(body, WeekCommencingCreateRequest.class);
+        final String sanitizedBodyForLog = StringUtils.replaceChars(String.valueOf(createBody), "\r\n", "  ");
         LOG.info("courtscheduler.create-week-commencing.sessions requested: {}", sanitizedBodyForLog);
 
-        final JsonObject duplicate = weekCommencingApiValidator.getWeekCommencingDuplicateValidation(body);
+        final JsonObject duplicate = weekCommencingApiValidator.getWeekCommencingDuplicateValidation(createBody);
         if (!duplicate.isEmpty()) {
             throw new ValidationException(duplicate);
         }
 
-        final CreateSessionRequestParam createRequest = weekCommencingSessionService.enrichCreateSessionRequest(body);
+        final CreateSessionRequestParam createRequest = weekCommencingSessionService.enrichCreateSessionRequest(createBody);
 
-        final JsonObject validate = weekCommencingApiValidator.getWeekCommencingCreateValidation(body, createRequest);
+        final JsonObject validate = weekCommencingApiValidator.getWeekCommencingCreateValidation(createBody, createRequest);
         if (!validate.isEmpty()) {
             throw new ValidationException(validate);
         }
@@ -299,18 +314,18 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 
-    @Override
-    public ResponseEntity<Void> putWeekCommencingSession(final WeekCommencingUpdateRequest body) {
-        final String sanitizedBodyForLog = StringUtils.replaceChars(String.valueOf(body), "\r\n", "  ");
+    private ResponseEntity<Void> updateWeekCommencingSession(final Map<String, Object> body) {
+        final WeekCommencingUpdateRequest updateBody = lenientObjectMapper.convertValue(body, WeekCommencingUpdateRequest.class);
+        final String sanitizedBodyForLog = StringUtils.replaceChars(String.valueOf(updateBody), "\r\n", "  ");
         LOG.info("courtscheduler.update-week-commencing.session requested: {}", sanitizedBodyForLog);
 
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule persisted = weekCommencingSessionService.loadPersistedSession(body.getCourtScheduleId());
-        final JsonObject preValidation = weekCommencingApiValidator.getWeekCommencingUpdateValidation(body, persisted);
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule persisted = weekCommencingSessionService.loadPersistedSession(updateBody.getCourtScheduleId());
+        final JsonObject preValidation = weekCommencingApiValidator.getWeekCommencingUpdateValidation(updateBody, persisted);
         if (!preValidation.isEmpty()) {
             throw new ValidationException(preValidation);
         }
 
-        final UpdateCourtSchedule updateRequest = weekCommencingSessionService.enrichUpdateSessionRequest(body, persisted);
+        final UpdateCourtSchedule updateRequest = weekCommencingSessionService.enrichUpdateSessionRequest(updateBody, persisted);
 
         final JsonObject validate = sessionsApiValidator.getWeekCommencingSessionsUpdateValidation(updateRequest);
         if (!validate.isEmpty()) {
