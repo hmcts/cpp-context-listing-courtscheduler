@@ -431,6 +431,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourtschedulerGetProvisionalBooking'
 
+  # Bulk form of POST /unconfirmedBooking. Each booking is reserved in its OWN transaction, all
+  # or nothing within the booking, so one booking that cannot be held never undoes another.
+  # Every booking must carry a bookingId and it is reserved under exactly that id (no minting, no
+  # swapping): the response lists only the bookings that failed, so the caller must already know
+  # every id. 200 always once the request is well formed - an empty failedBookings means every
+  # booking was reserved. 400 for a malformed body, a missing/blank bookingId or a duplicated
+  # bookingId. The body is also validated against
+  # src/raml/json/schema/courtscheduler.create.bulk.unconfirmed.bookings.json by
+  # RequestSchemaValidationFilter.
+  /unconfirmedBooking/bulk:
+    post:
+      tags: [unconfirmed-booking]
+      operationId: postCreateBulkProvisionalBookings
+      requestBody:
+        required: true
+        content:
+          application/vnd.courtscheduler.create.bulk.unconfirmed.bookings+json:
+            schema:
+              $ref: '#/components/schemas/CourtschedulerCreateBulkProvisionalBookings'
+      responses:
+        '200':
+          description: OK - failedBookings lists every booking that could not be reserved, with the reason.
+          content:
+            application/vnd.courtscheduler.create.bulk.unconfirmed.bookings.response+json:
+              schema:
+                $ref: '#/components/schemas/CourtschedulerCreateBulkProvisionalBookingsResponse'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtschedulerCreateBulkProvisionalBookingsResponse'
+        '400':
+          description: bookings missing or empty, a bookingId missing or blank, or a bookingId repeated.
+
   /unconfirmedBooking/status:
     # The pre-share check: is each booking still safe to share? status is RESERVED, SHARED,
     # REBOOKED, SURPLUS, UNLISTED, EXPIRED, RELEASED, LEGACY or NOT_FOUND; safeToShare is the decision.
@@ -1516,6 +1548,31 @@ components:
       type: object
       properties:
         bookingId: { type: string, nullable: true }
+
+    # POST /unconfirmedBooking/bulk. Typed: the controller reads bookings and each bookingId. The
+    # RAML JSON schema courtscheduler.create.bulk.unconfirmed.bookings.json enforces the rules.
+    CourtschedulerCreateBulkProvisionalBookings:
+      type: object
+      required: [bookings]
+      properties:
+        bookings:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ProvisionalBookingSlots' }
+
+    CourtschedulerCreateBulkProvisionalBookingsResponse:
+      type: object
+      properties:
+        failedBookings:
+          type: array
+          default: []
+          items: { $ref: '#/components/schemas/FailedProvisionalBooking' }
+
+    FailedProvisionalBooking:
+      type: object
+      properties:
+        bookingId: { type: string, nullable: true }
+        error: { type: string, nullable: true }
 
     # fetchProvisionalSlots(...) wraps the ProvisionalBookingInfo list under "provisionalSlots"
     # (RequestParameterConstant.PROVISIONAL_SLOTS) — reuses the ProvisionalBookingInfo schema

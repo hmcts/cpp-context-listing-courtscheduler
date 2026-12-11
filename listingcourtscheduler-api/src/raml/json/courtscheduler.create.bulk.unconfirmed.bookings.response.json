@@ -1,0 +1,8 @@
+{
+  "failedBookings": [
+    {
+      "bookingId": "3c8e7f21-6d4b-4a19-b0e5-7f2a9c1d8e36",
+      "error": "Could not reserve sessions for booking 3c8e7f21-6d4b-4a19-b0e5-7f2a9c1d8e36: no capacity"
+    }
+  ]
+}

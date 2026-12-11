@@ -12,11 +12,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import uk.gov.moj.cpp.courtscheduler.api.validator.ProvisionalBookingApiValidator;
+import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
+import uk.gov.moj.cpp.courtscheduler.exception.ConfirmedBookingExistsException;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingSlots;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
 import uk.gov.moj.cpp.courtscheduler.exception.NoCapacityException;
@@ -72,6 +77,8 @@ class ProvisionalBookingServiceTest {
     private static final String BK_FULL = "bk-full";
     private static final String BK_RACE = "bk-race";
     private static final String BK_NPE = "bk-npe";
+    private static final String FAILED_BOOKINGS = "failedBookings";
+    private static final String ERROR = "error";
 
     private static final String JUDICIARIES = "judiciaries";
     private static final String IS_BENCH_CHAIRMAN = "isBenchChairman";
@@ -96,6 +103,9 @@ class ProvisionalBookingServiceTest {
     @Mock
     private BookingLogRepository bookingLogRepository;
 
+    @Mock
+    private ProvisionalBookingApiValidator provisionalBookingApiValidator;
+
     @Test
     @SuppressWarnings("unchecked")
     void shouldReserveEverySlotUnderOneBookingIdInASingleReservationCall() {
@@ -115,6 +125,94 @@ class ProvisionalBookingServiceTest {
         assertThat(captor.getValue().stream().map(ProvisionalSlot::getCourtScheduleId).toList(),
                 is(List.of(CS_1, "cs-2", "cs-3")));
         verify(provisionalBookingRepository, never()).saveProvisionalBooking(any(), anyString(), any());
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /unconfirmedBooking/bulk: each booking on its own, only failures reported.
+    // -----------------------------------------------------------------------
+
+    @Test
+    void bulk_shouldReserveEveryBookingUnderItsOwnIdAndReportNoFailures() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking("bk-a", CS_1, "cs-2"), booking("bk-b", "cs-3")));
+
+        assertThat(response.getJsonArray(FAILED_BOOKINGS).isEmpty(), is(true));
+        final ArgumentCaptor<List<ProvisionalSlot>> captor = ArgumentCaptor.forClass(List.class);
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-a"), captor.capture());
+        // A booking's slots go over in ONE call: slot by slot would release its own earlier slots.
+        assertThat(captor.getValue().size(), is(2));
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-b"), anyList());
+        verify(reservationService, never()).reserveAllUnderBooking(any(), anyList());
+    }
+
+    @Test
+    void bulk_shouldReportOnlyTheBookingThatFailed_andStillReserveTheOthers() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        // lenient: strict stubs would throw PotentialStubbingProblem for bk-a and bk-c, which the
+        // service - rightly - catches and reports as a failure.
+        lenient().doThrow(new NoCapacityException("Could not reserve sessions for booking bk-b: full"))
+                .when(reservationService).reserveAllUnderGivenBooking(eq("bk-b"), anyList());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking("bk-a", CS_1), booking("bk-b", "cs-2"), booking("bk-c", "cs-3")));
+
+        final JsonArray failed = response.getJsonArray(FAILED_BOOKINGS);
+        assertThat(failed.size(), is(1));
+        assertThat(failed.getJsonObject(0).getString(BOOKINGID), is("bk-b"));
+        assertThat(failed.getJsonObject(0).getString(ERROR), is("Could not reserve sessions for booking bk-b: full"));
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-a"), anyList());
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-c"), anyList());
+    }
+
+    @Test
+    void bulk_shouldReportEveryBookingWithItsOwnReasonWhenAllFail() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        doThrow(new ConfirmedBookingExistsException("Booking bk-a already has a confirmed allocation"))
+                .when(reservationService).reserveAllUnderGivenBooking(eq("bk-a"), anyList());
+        doThrow(new ValidationException(jakarta.json.Json.createObjectBuilder()
+                .add("errorMessage", "Booking bk-b was released or has expired").build()))
+                .when(reservationService).reserveAllUnderGivenBooking(eq("bk-b"), anyList());
+        doThrow(new IllegalStateException())
+                .when(reservationService).reserveAllUnderGivenBooking(eq("bk-c"), anyList());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking("bk-a", CS_1), booking("bk-b", "cs-2"), booking("bk-c", "cs-3")));
+
+        final Map<String, String> errors = errorsByBookingId(response);
+        assertThat(errors.size(), is(3));
+        assertThat(errors.get("bk-a"), is("Booking bk-a already has a confirmed allocation"));
+        // The reason alone, without ResponseStatusException's "400 BAD_REQUEST" prefix.
+        assertThat(errors.get("bk-b"), is("Booking bk-b was released or has expired"));
+        // Never an empty reason, even for an exception without a message.
+        assertThat(errors.get("bk-c"), is("IllegalStateException"));
+    }
+
+    @Test
+    void bulk_shouldFailAnInvalidBookingWithoutReservingIt() {
+        final ProvisionalBookingSlots invalid = booking("bk-bad");
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(invalid)).thenReturn(
+                jakarta.json.Json.createObjectBuilder().add("errorMessage", "provisionalSlots cannot be null").build());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(invalid, booking("bk-good", CS_1)));
+
+        assertThat(errorsByBookingId(response), is(Map.of("bk-bad", "provisionalSlots cannot be null")));
+        verify(reservationService, never()).reserveAllUnderGivenBooking(eq("bk-bad"), any());
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-good"), anyList());
+    }
+
+    private ProvisionalBookingSlots booking(final String bookingId, final String... courtScheduleIds) {
+        final ProvisionalBookingSlots booking = slots(courtScheduleIds);
+        booking.setBookingId(bookingId);
+        return booking;
+    }
+
+    private static Map<String, String> errorsByBookingId(final JsonObject response) {
+        return response.getJsonArray(FAILED_BOOKINGS).getValuesAs(JsonObject.class).stream()
+                .collect(toMap(failed -> failed.getString(BOOKINGID), failed -> failed.getString(ERROR)));
     }
 
     /** POST /unconfirmedBooking/release: the release itself belongs to the reservation service. */

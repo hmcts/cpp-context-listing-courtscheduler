@@ -88,6 +88,7 @@ System user UUID is read from `courtscheduler.system-user-id` (env: `COURTSCHEDU
 | `PUT /searchupdate/hearingslots` | `HearingSlotsController` | `SlotsUpdateService.searchUpdate` |
 | `GET /searchlist/hearingslots` | `HearingSlotsController` | `SlotsUpdateService.searchAndBook` |
 | `POST /unconfirmedBooking` | [`ProvisionalBookingController`](src/main/java/uk/gov/moj/cpp/courtscheduler/controllers/ProvisionalBookingController.java) | `ProvisionalBookingService.bookProvisionalSlots` |
+| `POST /unconfirmedBooking/bulk` | `CourtSchedulerApi.postCreateBulkProvisionalBookings` | `ProvisionalBookingService.bookProvisionalSlotsInBulk` → `ReservationService.reserveAllUnderGivenBooking` (one transaction per booking) |
 | `GET /unconfirmedBooking` | `ProvisionalBookingController` | `ProvisionalBookingService.fetchProvisionalSlots` |
 | `GET /mi/court_schedules` | [`MiController`](src/main/java/uk/gov/moj/cpp/courtscheduler/controllers/MiController.java) | `MiService.getCourtSchedules` |
 | `GET /mi/court_schedule_judiciaries` | `MiController` | `MiService.getCourtSchedulesJudiciary` |

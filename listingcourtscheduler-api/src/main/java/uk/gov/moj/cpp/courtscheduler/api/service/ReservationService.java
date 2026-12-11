@@ -141,6 +141,34 @@ public class ReservationService {
         return bookingId;
     }
 
+    /**
+     * Reserves {@code requestedSlots} under exactly {@code bookingId}, or refuses: the bulk form
+     * of {@link #reserveAllUnderBooking}, which reports only failures, so it can never hand back a
+     * different id and must not mint or swap one.
+     *
+     * <p>The rule is LPT-2592's, with "refuse" in place of "mint a fresh id". Accepted: an id never
+     * seen before (no rows and nothing in the booking log), or one still holding only unconfirmed
+     * holds (a re-pick, which {@link #reserveAll} releases and re-takes in one transaction).
+     * Refused: a confirmed id ({@link #reserveAll}'s own guard throws
+     * {@link ConfirmedBookingExistsException}), and an id with no rows but a booking-log history -
+     * released or expired - which progression may still hold against its old session (see
+     * {@link #reserveAllUnderBooking} for why reusing it is unsafe).
+     *
+     * <p>Its own transaction, decided inside it, so a refusal or a NoCapacityException rolls back
+     * everything this booking wrote and nothing else.
+     */
+    @Transactional
+    public void reserveAllUnderGivenBooking(final String bookingId, final List<ProvisionalSlot> requestedSlots) {
+        if (allocatedListingRepository.findByBookingId(bookingId).isEmpty()
+                && !bookingLogRepository.findLatestEvent(bookingId).isEmpty()) {
+            throw new ValidationException(Json.createObjectBuilder()
+                    .add(ERROR_MESSAGE, "Booking " + bookingId
+                            + " was released or has expired and cannot be reused - send a new bookingId")
+                    .build());
+        }
+        reserveAll(bookingId, requestedSlots);
+    }
+
     private boolean isStillOnlyUnconfirmedHolds(final String bookingId) {
         if (StringUtils.isBlank(bookingId)) {
             return false;
