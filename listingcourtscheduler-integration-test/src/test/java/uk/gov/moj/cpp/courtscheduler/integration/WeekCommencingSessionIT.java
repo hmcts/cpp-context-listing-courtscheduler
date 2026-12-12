@@ -32,6 +32,7 @@ import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED;
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_USE_WC_ENDPOINT;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.combineDateAndTime;
+
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 
@@ -746,6 +747,11 @@ class WeekCommencingSessionIT extends AbstractIT {
     }
 
     private String seedOrdinaryDraftSession(final LocalDate sessionDate, final String ouCode) throws SQLException {
+        return seedFixedSession(sessionDate, ouCode, true, MINUTES_PER_DAY);
+    }
+
+    private String seedFixedSession(final LocalDate sessionDate, final String ouCode,
+                                    final boolean isDraft, final int capacityMinutes) throws SQLException {
         final String id = UUID.randomUUID().toString();
         final CourtSchedule session = new CourtSchedule();
         session.setCourtScheduleId(id);
@@ -764,9 +770,9 @@ class WeekCommencingSessionIT extends AbstractIT {
         session.setSlotBased(false);
         session.setSessionDate(sessionDate);
         session.setMaxSlots(0);
-        session.setMaxDuration(360);
+        session.setMaxDuration(capacityMinutes);
         session.setAvailableSlots(0);
-        session.setAvailableDuration(360);
+        session.setAvailableDuration(capacityMinutes);
         session.setSupportAdSplit(false);
         session.setMaxAdMorningDuration(180);
         session.setMaxAdAfternoonDuration(180);
@@ -774,7 +780,7 @@ class WeekCommencingSessionIT extends AbstractIT {
         session.setSessionEndTime(sessionDate.atTime(17, 0).toInstant(ZoneOffset.UTC));
         session.setNationalBreakTime(sessionDate.atTime(13, 0).toInstant(ZoneOffset.UTC));
         session.setIsOverbookingAllowed(false);
-        session.setIsDraft(true);
+        session.setIsDraft(isDraft);
         session.setJurisdiction(CROWN);
         databaseSeeder.insertCourtSchedule(session);
         return id;
@@ -1017,7 +1023,54 @@ class WeekCommencingSessionIT extends AbstractIT {
                 bookings.get(0).getSource(), is("MOVE"));
         assertThat("fixed session capacity must be decremented by the hearing duration on allocation",
                 databaseReader.minutesLeft(fixedSessionId),
-                is(360 - BOOKING_DURATION_MINUTES));
+                is(MINUTES_PER_DAY - BOOKING_DURATION_MINUTES));
+    }
+
+    @Test
+    void shouldReleaseWeekCommencingCapacityAndBookOnPublishedFixedSession() throws SQLException {
+        assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
+        final CourtSchedule wcSession = databaseReader.courtSchedules().stream()
+                .filter(CourtSchedule::isWeekCommencing)
+                .findFirst()
+                .orElseThrow();
+
+        final String hearingId = UUID.randomUUID().toString();
+        final AllocatedListing wcBooking = new AllocatedListing();
+        wcBooking.setId(UUID.randomUUID().toString());
+        wcBooking.setBookingId(UUID.randomUUID().toString());
+        wcBooking.setCourtScheduleId(wcSession.getCourtScheduleId());
+        wcBooking.setHearingId(hearingId);
+        wcBooking.setCourtRoomId(1);
+        wcBooking.setHearingStartTime(wcSession.getSessionDate().atTime(10, 0).toInstant(ZoneOffset.UTC));
+        wcBooking.setDuration(BOOKING_DURATION_MINUTES);
+        wcBooking.setOucode(wcSession.getOuCode());
+        wcBooking.setRotaBusinessType(DURATION_BASED_BUSINESS_TYPE);
+        databaseSeeder.insertAllocatedListing(wcBooking);
+
+        final LocalDate fixedSessionDate = nextMonday.plusWeeks(2);
+        final String fixedSessionId = seedFixedSession(fixedSessionDate, weekCommencingOuCode(), false, MINUTES_PER_DAY);
+
+        final String payload = String.format(
+                "{\"hearingSlots\":[{\"hearingId\":\"%s\",\"bookingId\":\"%s\",\"courtScheduleIds\":"
+                        + "[{\"courtScheduleId\":\"%s\",\"hearingStartTime\":\"%sT10:00:00.000Z\","
+                        + "\"durationInMinutes\":%d}]}]}",
+                hearingId, UUID.randomUUID(), fixedSessionId, fixedSessionDate, BOOKING_DURATION_MINUTES);
+
+        try (Response response = postCommand("/hearings",
+                "application/vnd.courtscheduler.list.hearings-in-sessions+json", SYSTEM_USER_ID, payload)) {
+            assertThat(response.readEntity(String.class), response.getStatus(), is(OK.getStatusCode()));
+        }
+
+        assertThat("w/c capacity must be restored when re-listing onto a published (non-draft) fixed session",
+                databaseReader.minutesLeft(wcSession.getCourtScheduleId()),
+                is(CAPACITY_FIVE_DAYS));
+
+        final List<AllocatedListing> bookings = databaseReader.allocatedListings().stream()
+                .filter(al -> hearingId.equals(al.getHearingId()))
+                .toList();
+        assertThat("the hearing must have exactly one booking after re-list", bookings, hasSize(1));
+        assertThat("the hearing must be booked on the published fixed session",
+                bookings.get(0).getCourtScheduleId(), is(fixedSessionId));
     }
 
     private CourtSchedule weekCommencingSession(final String id, final LocalDate sessionDate) {
