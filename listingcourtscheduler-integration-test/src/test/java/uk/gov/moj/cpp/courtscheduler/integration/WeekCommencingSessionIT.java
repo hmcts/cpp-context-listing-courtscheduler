@@ -32,6 +32,7 @@ import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED;
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_USE_WC_ENDPOINT;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.combineDateAndTime;
+import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.toLocalDateTimeString;
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
@@ -254,6 +255,60 @@ class WeekCommencingSessionIT extends AbstractIT {
             return Json.createReader(new StringReader(body)).readObject()
                     .getJsonArray("hearingIds").getValuesAs(JsonObject.class).stream()
                     .map(id -> id.getString("hearingId")).toList();
+        }
+    }
+
+    @Test
+    void shouldIncludeBookedWeekCommencingHearingsInSlotCounter() {
+        // Arrange: create WC sessions so there is at least one Monday session.
+        assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
+        final CourtSchedule wcSession = databaseReader.courtSchedules().getFirst();
+        final String hearingId = UUID.randomUUID().toString();
+
+        // Book a WC hearing via the standard POST /hearings (list-hearings-in-sessions) endpoint —
+        // this is the same call cpp-context-listing makes when a WC hearing is provisionally
+        // assigned to a Monday session.
+        final String bookingPayload = createObjectBuilder()
+                .add("hearingSlots", createArrayBuilder()
+                        .add(createObjectBuilder()
+                                .add("hearingId", hearingId)
+                                .add("courtScheduleIds", createArrayBuilder()
+                                        .add(createObjectBuilder()
+                                                .add("courtScheduleId", wcSession.getCourtScheduleId())
+                                                .add("hearingStartTime", toLocalDateTimeString(wcSession.getSessionDate().atTime(10, 0)))
+                                                .add("durationInMinutes", BOOKING_DURATION_MINUTES)))))
+                .build().toString();
+
+        try (Response response = postCommand("/hearings",
+                "application/vnd.courtscheduler.list.hearings-in-sessions+json", SYSTEM_USER_ID, bookingPayload)) {
+            assertThat(response.readEntity(String.class), response.getStatus(), is(OK.getStatusCode()));
+        }
+
+        // Assert: slot counter reflects the booked hearing.
+        // Requesting full (pre-booking) capacity must EXCLUDE the Monday session — it has less left.
+        final Map<String, Object> fullCapacityQuery = hearingSlotsQuery(true);
+        fullCapacityQuery.put("availableDurationMins", String.valueOf(CAPACITY_FIVE_DAYS));
+        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, fullCapacityQuery))) {
+            final String body = response.readEntity(String.class);
+            assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+            final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
+                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+            assertThat("Monday WC session must be excluded when requesting its full original capacity — booked hearing must count",
+                    slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
+                    not(hasItem(wcSession.getCourtScheduleId())));
+        }
+
+        // Requesting the residual capacity (full − booked) must INCLUDE the Monday session.
+        final Map<String, Object> residualQuery = hearingSlotsQuery(true);
+        residualQuery.put("availableDurationMins", String.valueOf(CAPACITY_FIVE_DAYS - BOOKING_DURATION_MINUTES));
+        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, residualQuery))) {
+            final String body = response.readEntity(String.class);
+            assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+            final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
+                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+            assertThat("Monday WC session must appear when requesting its remaining capacity",
+                    slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
+                    hasItem(wcSession.getCourtScheduleId()));
         }
     }
 
