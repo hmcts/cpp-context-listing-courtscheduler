@@ -235,11 +235,21 @@ public class SlotsSearchService {
         final List<CourtSchedule> overbookingFilteredSchedules = new ArrayList<>();
         final int durationInt = parseDuration(duration);
         for (final CourtSchedule courtSchedule : courtSchedules) {
-            if (courtSchedule.getOverbookingAllowed() || showoverbookedSlots || hasAvailableCapacity(courtSchedule, durationInt)) {
+            if (includeInResults(courtSchedule, showoverbookedSlots, durationInt)) {
                 overbookingFilteredSchedules.add(courtSchedule);
             }
         }
         return overbookingFilteredSchedules;
+    }
+
+    private boolean includeInResults(final CourtSchedule courtSchedule, final boolean showOverbookedSlots,
+                                     final int durationInt) {
+        // WC sessions hold a multi-day time bucket; overbooking flags must not bypass the
+        // availableDurationMins filter or the slot counter becomes meaningless after a booking.
+        if (Boolean.TRUE.equals(courtSchedule.getIsWeekCommencing())) {
+            return hasAvailableCapacity(courtSchedule, durationInt);
+        }
+        return courtSchedule.getOverbookingAllowed() || showOverbookedSlots || hasAvailableCapacity(courtSchedule, durationInt);
     }
 
     private boolean hasAvailableCapacity(final CourtSchedule courtSchedule, final int durationInt) {

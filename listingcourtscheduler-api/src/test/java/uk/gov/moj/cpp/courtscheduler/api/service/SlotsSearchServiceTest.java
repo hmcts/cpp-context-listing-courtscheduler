@@ -6,6 +6,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -638,6 +639,57 @@ class SlotsSearchServiceTest {
         assertThat(result.get(2), is(courtSchedules.get(3))); // Sufficient duration
     }
 
+    @Test
+    void shouldExcludeWeekCommencingSessionWithInsufficientCapacityEvenWhenOverbookingAllowed() {
+        // WC sessions bypass the overbookingAllowed flag; capacity is the only gate.
+        // maxDuration=2400, totalBooked=120 → 2280 available; requesting 2400 → excluded.
+        final List<CourtSchedule> courtSchedules = List.of(
+                createWeekCommencingCourtSchedule(true, 2400, 120)
+        );
+
+        final List<CourtSchedule> result = invokeOverbookingFilter(courtSchedules, false, "2400");
+
+        assertThat(result, is(empty()));
+    }
+
+    @Test
+    void shouldIncludeWeekCommencingSessionWithSufficientRemainingCapacity() {
+        // Same session as above; requesting only the remaining 2280 → included.
+        final List<CourtSchedule> courtSchedules = List.of(
+                createWeekCommencingCourtSchedule(true, 2400, 120)
+        );
+
+        final List<CourtSchedule> result = invokeOverbookingFilter(courtSchedules, false, "2280");
+
+        assertThat(result, hasSize(1));
+    }
+
+    @Test
+    void shouldExcludeWeekCommencingSessionWithInsufficientCapacityEvenWhenShowOverbookedSlotsIsTrue() {
+        // showOverbookedSlots=true must not override the capacity gate for WC sessions.
+        final List<CourtSchedule> courtSchedules = List.of(
+                createWeekCommencingCourtSchedule(false, 2400, 120)
+        );
+
+        final List<CourtSchedule> result = invokeOverbookingFilter(courtSchedules, true, "2400");
+
+        assertThat(result, is(empty()));
+    }
+
+    @Test
+    void shouldIncludeNonWcSessionViaOverbookingBypassButExcludeWcSessionWithInsufficientCapacity() {
+        // The overbooking bypass must still apply to regular sessions; WC sessions must not share it.
+        final List<CourtSchedule> courtSchedules = List.of(
+                createWeekCommencingCourtSchedule(true, 2400, 120),   // WC: 2280 available, need 2400 → excluded
+                createRegularCourtSchedule(true, false, 2400, 2400)   // regular: 0 available but overbooking → included
+        );
+
+        final List<CourtSchedule> result = invokeOverbookingFilter(courtSchedules, false, "2400");
+
+        assertThat(result, hasSize(1));
+        assertThat(result.get(0).getIsWeekCommencing(), is(not(true)));
+    }
+
     // Helper method to invoke the private overbookingFilter method using reflection
     private List<CourtSchedule> invokeOverbookingFilter(final List<CourtSchedule> courtSchedules, final boolean showOverbookedSlots, final String duration) {
         return ReflectionTestUtils.invokeMethod(slotsSearchService, "overbookingFilter", courtSchedules, showOverbookedSlots, duration);
@@ -692,6 +744,17 @@ class SlotsSearchServiceTest {
                 .courtScheduleId(randomUUID().toString())
                 .overbookingAllowed(isOverbookingAllowed)
                 .slotBased(slotBased)
+                .allDaySplit(false)
+                .maxDuration(maxDuration)
+                .totalBooked(totalBooked);
+    }
+
+    private CourtSchedule createWeekCommencingCourtSchedule(final boolean isOverbookingAllowed, final int maxDuration, final int totalBooked) {
+        return new CourtSchedule()
+                .courtScheduleId(randomUUID().toString())
+                .isWeekCommencing(true)
+                .overbookingAllowed(isOverbookingAllowed)
+                .slotBased(false)
                 .allDaySplit(false)
                 .maxDuration(maxDuration)
                 .totalBooked(totalBooked);
