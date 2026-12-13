@@ -101,6 +101,7 @@ class WeekCommencingSessionIT extends AbstractIT {
     private static final String DELETE_URL = "/courtschedule/delete";
     private static final String DELETE_CONTENT_TYPE = "application/vnd.courtscheduler.delete+json";
     private static final String SESSIONS = "sessions";
+    private static final String HEARING_SLOTS = "hearingSlots";
     private static final String ERROR = "error";
     private static final String TOTAL_BOOKED = "totalBooked";
     private static final int BOOKING_DURATION_MINUTES = 60;
@@ -182,7 +183,7 @@ class WeekCommencingSessionIT extends AbstractIT {
 
         for (final Boolean isWeekCommencing : new Boolean[]{null, false}) {
             final JsonObject body = hearingSlots(isWeekCommencing);
-            final List<JsonObject> slots = body.getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+            final List<JsonObject> slots = body.getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
 
             assertThat(body.getInt("results"), is(1));
             assertThat(slots.stream().map(slot -> slot.getString(COURT_SCHEDULE_ID)).toList(), is(List.of(ordinarySessionId)));
@@ -196,7 +197,7 @@ class WeekCommencingSessionIT extends AbstractIT {
         final String ordinarySessionId = seedOrdinaryDraftSession(startDate.with(next(TUESDAY)));
 
         final JsonObject body = hearingSlots(true);
-        final List<JsonObject> slots = body.getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+        final List<JsonObject> slots = body.getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
 
         assertThat(body.getInt("results"), is(mondaysBetween(startDate, endDate).size()));
         assertThat(slots.stream().map(slot -> slot.getString(COURT_SCHEDULE_ID)).toList(), everyItem(not(ordinarySessionId)));
@@ -217,7 +218,7 @@ class WeekCommencingSessionIT extends AbstractIT {
             final String body = response.readEntity(String.class);
             assertThat(body, response.getStatus(), is(OK.getStatusCode()));
             final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
-                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
             assertThat(slots.stream().map(slot -> LocalDate.parse(slot.getString(SESSION_DATE))).sorted().toList(),
                     is(mondaysBetween(startDate, endDate)));
             assertThat(slots.stream().map(slot -> slot.getBoolean(IS_WEEK_COMMENCING)).toList(), everyItem(is(true)));
@@ -269,7 +270,7 @@ class WeekCommencingSessionIT extends AbstractIT {
         // this is the same call cpp-context-listing makes when a WC hearing is provisionally
         // assigned to a Monday session.
         final String bookingPayload = createObjectBuilder()
-                .add("hearingSlots", createArrayBuilder()
+                .add(HEARING_SLOTS, createArrayBuilder()
                         .add(createObjectBuilder()
                                 .add("hearingId", hearingId)
                                 .add("courtScheduleIds", createArrayBuilder()
@@ -292,7 +293,7 @@ class WeekCommencingSessionIT extends AbstractIT {
             final String body = response.readEntity(String.class);
             assertThat(body, response.getStatus(), is(OK.getStatusCode()));
             final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
-                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
             assertThat("Monday WC session must be excluded when requesting its full original capacity — booked hearing must count",
                     slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
                     not(hasItem(wcSession.getCourtScheduleId())));
@@ -305,7 +306,7 @@ class WeekCommencingSessionIT extends AbstractIT {
             final String body = response.readEntity(String.class);
             assertThat(body, response.getStatus(), is(OK.getStatusCode()));
             final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
-                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
             assertThat("Monday WC session must appear when requesting its remaining capacity",
                     slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
                     hasItem(wcSession.getCourtScheduleId()));
