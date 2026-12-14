@@ -235,7 +235,7 @@ public class SlotsSearchService {
         final List<CourtSchedule> overbookingFilteredSchedules = new ArrayList<>();
         final int durationInt = parseDuration(duration);
         for (final CourtSchedule courtSchedule : courtSchedules) {
-            if (courtSchedule.getOverbookingAllowed() || showoverbookedSlots || hasAvailableCapacity(courtSchedule, durationInt)) {
+            if (Boolean.TRUE.equals(courtSchedule.getOverbookingAllowed()) || Boolean.TRUE.equals(showoverbookedSlots) || hasAvailableCapacity(courtSchedule, durationInt)) {
                 overbookingFilteredSchedules.add(courtSchedule);
             }
         }

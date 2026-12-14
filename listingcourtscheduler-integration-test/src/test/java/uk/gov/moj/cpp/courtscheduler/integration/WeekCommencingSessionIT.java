@@ -32,6 +32,7 @@ import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED;
 import static uk.gov.moj.cpp.courtscheduler.common.exception.ErrorMessages.WEEK_COMMENCING_USE_WC_ENDPOINT;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.combineDateAndTime;
+import static uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils.toLocalDateTimeString;
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
@@ -100,6 +101,7 @@ class WeekCommencingSessionIT extends AbstractIT {
     private static final String DELETE_URL = "/courtschedule/delete";
     private static final String DELETE_CONTENT_TYPE = "application/vnd.courtscheduler.delete+json";
     private static final String SESSIONS = "sessions";
+    private static final String HEARING_SLOTS = "hearingSlots";
     private static final String ERROR = "error";
     private static final String TOTAL_BOOKED = "totalBooked";
     private static final int BOOKING_DURATION_MINUTES = 60;
@@ -181,7 +183,7 @@ class WeekCommencingSessionIT extends AbstractIT {
 
         for (final Boolean isWeekCommencing : new Boolean[]{null, false}) {
             final JsonObject body = hearingSlots(isWeekCommencing);
-            final List<JsonObject> slots = body.getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+            final List<JsonObject> slots = body.getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
 
             assertThat(body.getInt("results"), is(1));
             assertThat(slots.stream().map(slot -> slot.getString(COURT_SCHEDULE_ID)).toList(), is(List.of(ordinarySessionId)));
@@ -195,7 +197,7 @@ class WeekCommencingSessionIT extends AbstractIT {
         final String ordinarySessionId = seedOrdinaryDraftSession(startDate.with(next(TUESDAY)));
 
         final JsonObject body = hearingSlots(true);
-        final List<JsonObject> slots = body.getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+        final List<JsonObject> slots = body.getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
 
         assertThat(body.getInt("results"), is(mondaysBetween(startDate, endDate).size()));
         assertThat(slots.stream().map(slot -> slot.getString(COURT_SCHEDULE_ID)).toList(), everyItem(not(ordinarySessionId)));
@@ -216,7 +218,7 @@ class WeekCommencingSessionIT extends AbstractIT {
             final String body = response.readEntity(String.class);
             assertThat(body, response.getStatus(), is(OK.getStatusCode()));
             final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
-                    .getJsonArray("hearingSlots").getValuesAs(JsonObject.class);
+                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
             assertThat(slots.stream().map(slot -> LocalDate.parse(slot.getString(SESSION_DATE))).sorted().toList(),
                     is(mondaysBetween(startDate, endDate)));
             assertThat(slots.stream().map(slot -> slot.getBoolean(IS_WEEK_COMMENCING)).toList(), everyItem(is(true)));
@@ -254,6 +256,53 @@ class WeekCommencingSessionIT extends AbstractIT {
             return Json.createReader(new StringReader(body)).readObject()
                     .getJsonArray("hearingIds").getValuesAs(JsonObject.class).stream()
                     .map(id -> id.getString("hearingId")).toList();
+        }
+    }
+
+    @Test
+    void shouldIncludeBookedWeekCommencingHearingsInSlotCounter() {
+        // Arrange: create WC sessions so there is at least one Monday session.
+        assertCreated(request(DURATION_BASED_BUSINESS_TYPE, startDate, endDate));
+        final CourtSchedule wcSession = databaseReader.courtSchedules().getFirst();
+        final String hearingId = UUID.randomUUID().toString();
+
+        // Book a WC hearing via the standard POST /hearings (list-hearings-in-sessions) endpoint —
+        // this is the same call cpp-context-listing makes when a WC hearing is provisionally
+        // assigned to a Monday session.
+        final String bookingPayload = createObjectBuilder()
+                .add(HEARING_SLOTS, createArrayBuilder()
+                        .add(createObjectBuilder()
+                                .add("hearingId", hearingId)
+                                .add("courtScheduleIds", createArrayBuilder()
+                                        .add(createObjectBuilder()
+                                                .add("courtScheduleId", wcSession.getCourtScheduleId())
+                                                .add("hearingStartTime", toLocalDateTimeString(wcSession.getSessionDate().atTime(10, 0)))
+                                                .add("durationInMinutes", BOOKING_DURATION_MINUTES)))))
+                .build().toString();
+
+        try (Response response = postCommand("/hearings",
+                "application/vnd.courtscheduler.list.hearings-in-sessions+json", SYSTEM_USER_ID, bookingPayload)) {
+            assertThat(response.readEntity(String.class), response.getStatus(), is(OK.getStatusCode()));
+        }
+
+        // Assert: the booked hearing is reflected in availableDuration on the returned slot.
+        // WC sessions have overbookingAllowed=true so they always appear in results.
+        final Map<String, Object> query = hearingSlotsQuery(true);
+        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, query))) {
+            final String body = response.readEntity(String.class);
+            assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+            final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
+                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
+            final JsonObject wcSlot = slots.stream()
+                    .filter(s -> s.getString(COURT_SCHEDULE_ID).equals(wcSession.getCourtScheduleId()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("WC session must appear in results (overbookingAllowed=true)"));
+            assertThat("Booked hearing must be counted in totalBooked on the slot counter",
+                    wcSlot.getInt(TOTAL_BOOKED),
+                    is(BOOKING_DURATION_MINUTES));
+            assertThat("Booked hearing must reduce availableDuration in the slot counter",
+                    wcSlot.getInt("availableDuration"),
+                    is(CAPACITY_FIVE_DAYS - BOOKING_DURATION_MINUTES));
         }
     }
 
