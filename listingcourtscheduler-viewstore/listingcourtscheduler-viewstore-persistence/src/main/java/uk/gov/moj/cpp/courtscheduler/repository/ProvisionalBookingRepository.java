@@ -4,6 +4,8 @@ import uk.gov.moj.cpp.courtscheduler.persist.entity.ProvisionalBooking;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.ProvisionalBookingKey;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -29,4 +31,12 @@ public interface ProvisionalBookingRepository
     default void remove(final ProvisionalBooking entity) {
         delete(entity);
     }
+
+    /**
+     * Whether a provisional_booking row carries this booking id. Native, so the row's session is
+     * never loaded: it may have been deleted since (by the rota clean-up - there is no foreign
+     * key), and loading the eager association would then fail.
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM provisional_booking WHERE booking_id = :bookingId)", nativeQuery = true)
+    boolean existsByBookingId(@Param("bookingId") String bookingId);
 }

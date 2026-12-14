@@ -433,7 +433,7 @@ paths:
 
   /unconfirmedBooking/status:
     # The pre-share check: is each booking still safe to share? status is RESERVED, SHARED,
-    # REBOOKED, SURPLUS, UNLISTED, EXPIRED, RELEASED or NOT_FOUND; safeToShare is the decision.
+    # REBOOKED, SURPLUS, UNLISTED, EXPIRED, RELEASED, LEGACY or NOT_FOUND; safeToShare is the decision.
     # With reserveIfExpired (LPT-2611) a booking that would answer EXPIRED
     # is first re-booked under the same id if the session it expired on still has room. A POST
     # because it can book capacity; without the flag it only reads. The only booking-status
@@ -1450,7 +1450,7 @@ components:
 
     # Deliberately still a PassthroughObject. The real shape is
     #   { bookings: [ { bookingId, safeToShare, status } ] }
-    # with status one of RESERVED | SHARED | REBOOKED | SURPLUS | UNLISTED | EXPIRED | RELEASED |
+    # with status one of RESERVED | SHARED | REBOOKED | SURPLUS | UNLISTED | EXPIRED | RELEASED | LEGACY |
     # NOT_FOUND, and it is enforced by the RAML JSON schema
     # at src/raml/json/schema/courtscheduler.query.booking.status.response.json. Typing it here would change
     # the generated return type from Map to a model and so require rewriting both
