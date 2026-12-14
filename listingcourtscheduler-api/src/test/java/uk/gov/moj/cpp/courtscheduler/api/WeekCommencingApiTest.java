@@ -35,6 +35,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.WeekCommencingUpdateRequest;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -77,11 +78,12 @@ class WeekCommencingApiTest {
     void shouldCheckForDuplicatesThenEnrichValidateAndCreateAndReturn202() {
         final WeekCommencingCreateRequest body = new WeekCommencingCreateRequest().businessType(BUSINESS_TYPE).capacityInMinutes(360);
         final CreateSessionRequestParam createRequest = new CreateSessionRequestParam();
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.create-week-commencing.sessions+json");
         when(weekCommencingApiValidator.getWeekCommencingDuplicateValidation(body)).thenReturn(EMPTY_JSON_OBJECT);
         when(weekCommencingSessionService.enrichCreateSessionRequest(body)).thenReturn(createRequest);
         when(weekCommencingApiValidator.getWeekCommencingCreateValidation(body, createRequest)).thenReturn(EMPTY_JSON_OBJECT);
 
-        final ResponseEntity<Void> response = api().postWeekCommencingSession(body);
+        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360));
 
         assertThat(response.getStatusCode(), is(HttpStatus.ACCEPTED));
         assertThat(response.getBody(), is(nullValue()));
@@ -95,11 +97,13 @@ class WeekCommencingApiTest {
     @Test
     void shouldRejectADuplicateBeforeEnrichingTheRequest() {
         final WeekCommencingCreateRequest body = new WeekCommencingCreateRequest().businessType(BUSINESS_TYPE).capacityInMinutes(360);
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.create-week-commencing.sessions+json");
         when(weekCommencingApiValidator.getWeekCommencingDuplicateValidation(body))
                 .thenReturn(buildErrorResponse(ErrorMessages.DUPLICATE_SESSIONS));
 
         final CourtSchedulerApi api = api();
-        final ValidationException exception = assertThrows(ValidationException.class, () -> api.postWeekCommencingSession(body));
+        final ValidationException exception = assertThrows(ValidationException.class,
+                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.DUPLICATE_SESSIONS));
         verifyNoInteractions(weekCommencingSessionService, sessionsService);
@@ -109,13 +113,15 @@ class WeekCommencingApiTest {
     void shouldReturnTheValidationErrorAndNotCreate() {
         final WeekCommencingCreateRequest body = new WeekCommencingCreateRequest().businessType(BUSINESS_TYPE).capacityInMinutes(360);
         final CreateSessionRequestParam createRequest = new CreateSessionRequestParam();
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.create-week-commencing.sessions+json");
         when(weekCommencingApiValidator.getWeekCommencingDuplicateValidation(body)).thenReturn(EMPTY_JSON_OBJECT);
         when(weekCommencingSessionService.enrichCreateSessionRequest(body)).thenReturn(createRequest);
         when(weekCommencingApiValidator.getWeekCommencingCreateValidation(body, createRequest))
                 .thenReturn(buildErrorResponse(ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED));
 
         final CourtSchedulerApi api = api();
-        final ValidationException exception = assertThrows(ValidationException.class, () -> api.postWeekCommencingSession(body));
+        final ValidationException exception = assertThrows(ValidationException.class,
+                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED));
         verify(sessionsService, never()).create(any());
@@ -163,13 +169,14 @@ class WeekCommencingApiTest {
         final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule persisted =
                 new uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule();
         final UpdateCourtSchedule updateRequest = new UpdateCourtSchedule().courtScheduleId(COURT_SCHEDULE_ID);
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.update-week-commencing.session+json");
         when(weekCommencingSessionService.loadPersistedSession(COURT_SCHEDULE_ID)).thenReturn(persisted);
         when(weekCommencingApiValidator.getWeekCommencingUpdateValidation(body, persisted)).thenReturn(EMPTY_JSON_OBJECT);
         when(weekCommencingSessionService.enrichUpdateSessionRequest(body, persisted)).thenReturn(updateRequest);
         when(sessionsApiValidator.getWeekCommencingSessionsUpdateValidation(updateRequest)).thenReturn(EMPTY_JSON_OBJECT);
         when(sessionsService.update(updateRequest)).thenReturn(new Result().success(true));
 
-        final ResponseEntity<Void> response = api().putWeekCommencingSession(body);
+        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 1800));
 
         assertThat(response.getStatusCode(), is(HttpStatus.ACCEPTED));
         final InOrder inOrder = inOrder(weekCommencingApiValidator, weekCommencingSessionService, sessionsApiValidator, sessionsService);
@@ -185,12 +192,14 @@ class WeekCommencingApiTest {
         final WeekCommencingUpdateRequest body = new WeekCommencingUpdateRequest().courtScheduleId(COURT_SCHEDULE_ID).capacityInMinutes(1800);
         final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule persisted =
                 new uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule();
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.update-week-commencing.session+json");
         when(weekCommencingSessionService.loadPersistedSession(COURT_SCHEDULE_ID)).thenReturn(persisted);
         when(weekCommencingApiValidator.getWeekCommencingUpdateValidation(body, persisted))
                 .thenReturn(buildErrorResponse(ErrorMessages.WEEK_COMMENCING_SESSION_NOT_WC));
 
         final CourtSchedulerApi api = api();
-        final ValidationException exception = assertThrows(ValidationException.class, () -> api.putWeekCommencingSession(body));
+        final ValidationException exception = assertThrows(ValidationException.class,
+                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 1800)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.WEEK_COMMENCING_SESSION_NOT_WC));
         verify(weekCommencingSessionService, never()).enrichUpdateSessionRequest(any(), any());
@@ -203,6 +212,7 @@ class WeekCommencingApiTest {
         final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule persisted =
                 new uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule();
         final UpdateCourtSchedule updateRequest = new UpdateCourtSchedule().courtScheduleId(COURT_SCHEDULE_ID);
+        when(request.getContentType()).thenReturn("application/vnd.courtscheduler.update-week-commencing.session+json");
         when(weekCommencingSessionService.loadPersistedSession(COURT_SCHEDULE_ID)).thenReturn(persisted);
         when(weekCommencingApiValidator.getWeekCommencingUpdateValidation(body, persisted)).thenReturn(EMPTY_JSON_OBJECT);
         when(weekCommencingSessionService.enrichUpdateSessionRequest(body, persisted)).thenReturn(updateRequest);
@@ -210,7 +220,8 @@ class WeekCommencingApiTest {
                 .thenReturn(buildErrorResponse(ErrorMessages.MAX_DURATION_LESS_THAN_TOTAL_BOOKED));
 
         final CourtSchedulerApi api = api();
-        final ValidationException exception = assertThrows(ValidationException.class, () -> api.putWeekCommencingSession(body));
+        final ValidationException exception = assertThrows(ValidationException.class,
+                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 10)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.MAX_DURATION_LESS_THAN_TOTAL_BOOKED));
         verify(sessionsService, never()).update(any());
