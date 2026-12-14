@@ -285,31 +285,24 @@ class WeekCommencingSessionIT extends AbstractIT {
             assertThat(response.readEntity(String.class), response.getStatus(), is(OK.getStatusCode()));
         }
 
-        // Assert: slot counter reflects the booked hearing.
-        // Requesting full (pre-booking) capacity must EXCLUDE the Monday session — it has less left.
-        final Map<String, Object> fullCapacityQuery = hearingSlotsQuery(true);
-        fullCapacityQuery.put("availableDurationMins", String.valueOf(CAPACITY_FIVE_DAYS));
-        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, fullCapacityQuery))) {
+        // Assert: the booked hearing is reflected in availableDuration on the returned slot.
+        // WC sessions have overbookingAllowed=true so they always appear in results.
+        final Map<String, Object> query = hearingSlotsQuery(true);
+        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, query))) {
             final String body = response.readEntity(String.class);
             assertThat(body, response.getStatus(), is(OK.getStatusCode()));
             final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
                     .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
-            assertThat("Monday WC session must be excluded when requesting its full original capacity — booked hearing must count",
-                    slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
-                    not(hasItem(wcSession.getCourtScheduleId())));
-        }
-
-        // Requesting the residual capacity (full − booked) must INCLUDE the Monday session.
-        final Map<String, Object> residualQuery = hearingSlotsQuery(true);
-        residualQuery.put("availableDurationMins", String.valueOf(CAPACITY_FIVE_DAYS - BOOKING_DURATION_MINUTES));
-        try (Response response = getCommand(getRequestParams(HEARING_SLOTS_URL, GET_HEARING_SLOTS_ACCEPT, SYSTEM_USER_ID, residualQuery))) {
-            final String body = response.readEntity(String.class);
-            assertThat(body, response.getStatus(), is(OK.getStatusCode()));
-            final List<JsonObject> slots = Json.createReader(new StringReader(body)).readObject()
-                    .getJsonArray(HEARING_SLOTS).getValuesAs(JsonObject.class);
-            assertThat("Monday WC session must appear when requesting its remaining capacity",
-                    slots.stream().map(s -> s.getString(COURT_SCHEDULE_ID)).toList(),
-                    hasItem(wcSession.getCourtScheduleId()));
+            final JsonObject wcSlot = slots.stream()
+                    .filter(s -> s.getString(COURT_SCHEDULE_ID).equals(wcSession.getCourtScheduleId()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("WC session must appear in results (overbookingAllowed=true)"));
+            assertThat("Booked hearing must be counted in totalBooked on the slot counter",
+                    wcSlot.getInt(TOTAL_BOOKED),
+                    is(BOOKING_DURATION_MINUTES));
+            assertThat("Booked hearing must reduce availableDuration in the slot counter",
+                    wcSlot.getInt("availableDuration"),
+                    is(CAPACITY_FIVE_DAYS - BOOKING_DURATION_MINUTES));
         }
     }
 
