@@ -56,6 +56,7 @@ class WeekCommencingApiTest {
     private static final String FIRST_MONDAY = "2027-01-04";
     private static final String COURT_SCHEDULE_ID = "cs-1";
     private static final String ERROR_MESSAGE = "errorMessage";
+    private static final String CAPACITY_IN_MINUTES = "capacityInMinutes";
 
     @Mock
     private SessionsService sessionsService;
@@ -83,7 +84,7 @@ class WeekCommencingApiTest {
         when(weekCommencingSessionService.enrichCreateSessionRequest(body)).thenReturn(createRequest);
         when(weekCommencingApiValidator.getWeekCommencingCreateValidation(body, createRequest)).thenReturn(EMPTY_JSON_OBJECT);
 
-        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360));
+        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, CAPACITY_IN_MINUTES, 360));
 
         assertThat(response.getStatusCode(), is(HttpStatus.ACCEPTED));
         assertThat(response.getBody(), is(nullValue()));
@@ -103,7 +104,7 @@ class WeekCommencingApiTest {
 
         final CourtSchedulerApi api = api();
         final ValidationException exception = assertThrows(ValidationException.class,
-                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360)));
+                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, CAPACITY_IN_MINUTES, 360)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.DUPLICATE_SESSIONS));
         verifyNoInteractions(weekCommencingSessionService, sessionsService);
@@ -121,7 +122,7 @@ class WeekCommencingApiTest {
 
         final CourtSchedulerApi api = api();
         final ValidationException exception = assertThrows(ValidationException.class,
-                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, "capacityInMinutes", 360)));
+                () -> api.postWeekCommencingSession(Map.of("businessType", BUSINESS_TYPE, CAPACITY_IN_MINUTES, 360)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.WEEK_COMMENCING_SLOT_BASED_NOT_ALLOWED));
         verify(sessionsService, never()).create(any());
@@ -176,7 +177,7 @@ class WeekCommencingApiTest {
         when(sessionsApiValidator.getWeekCommencingSessionsUpdateValidation(updateRequest)).thenReturn(EMPTY_JSON_OBJECT);
         when(sessionsService.update(updateRequest)).thenReturn(new Result().success(true));
 
-        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 1800));
+        final ResponseEntity<Void> response = api().postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, CAPACITY_IN_MINUTES, 1800));
 
         assertThat(response.getStatusCode(), is(HttpStatus.ACCEPTED));
         final InOrder inOrder = inOrder(weekCommencingApiValidator, weekCommencingSessionService, sessionsApiValidator, sessionsService);
@@ -199,7 +200,7 @@ class WeekCommencingApiTest {
 
         final CourtSchedulerApi api = api();
         final ValidationException exception = assertThrows(ValidationException.class,
-                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 1800)));
+                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, CAPACITY_IN_MINUTES, 1800)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.WEEK_COMMENCING_SESSION_NOT_WC));
         verify(weekCommencingSessionService, never()).enrichUpdateSessionRequest(any(), any());
@@ -221,7 +222,7 @@ class WeekCommencingApiTest {
 
         final CourtSchedulerApi api = api();
         final ValidationException exception = assertThrows(ValidationException.class,
-                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, "capacityInMinutes", 10)));
+                () -> api.postWeekCommencingSession(Map.of("courtScheduleId", COURT_SCHEDULE_ID, CAPACITY_IN_MINUTES, 10)));
 
         assertThat(exception.getErrors().getString(ERROR_MESSAGE), is(ErrorMessages.MAX_DURATION_LESS_THAN_TOTAL_BOOKED));
         verify(sessionsService, never()).update(any());
