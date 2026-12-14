@@ -41,6 +41,7 @@ import jakarta.ws.rs.core.Response;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
@@ -361,6 +362,34 @@ class ProvisionalBookingIT extends AbstractIT {
         assertThat(bookingStatusReservingIfExpired(bookingId).getString("status"), is("LEGACY"));
         assertThat("no provisional_booking row, nothing logged: still NOT_FOUND",
                 bookingStatusOf(UUID.randomUUID().toString()), is("NOT_FOUND"));
+    }
+
+    /**
+     * LPT-2765: progression resolves the booking ids of a share's next hearings through
+     * GET /unconfirmedBooking. A booking picked before reserve-a-slot whose session the rota
+     * clean-up has since deleted used to fail that whole call with a 500 (its row's session could
+     * not be loaded), so progression's next-hearings request went to the DLQ. The call now answers,
+     * leaving that row out; a booking whose session still exists resolves as before.
+     */
+    @Test
+    void shouldResolveBookingsLeavingOutALegacyBookingWhoseSessionHasBeenDeleted() throws Exception {
+        final String keptSessionId = UUID.randomUUID().toString();
+        final String deletedSessionId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(keptSessionId));
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(deletedSessionId));
+        final String bookingOnKeptSession = UUID.randomUUID().toString();
+        final String bookingOnDeletedSession = UUID.randomUUID().toString();
+        insertLegacyBooking(bookingOnKeptSession, keptSessionId);
+        insertLegacyBooking(bookingOnDeletedSession, deletedSessionId);
+        deleteSession(deletedSessionId);
+
+        final Response response = getCommand(getRequestParams(RELATIVE_PATH, "application/vnd.courtscheduler.get.unconfirmed.booking+json",
+                SYSTEM_USER_ID, Map.of("bookingIds", bookingOnKeptSession + "," + bookingOnDeletedSession)));
+
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        final JSONArray slots = new JSONObject(response.readEntity(String.class)).getJSONArray("provisionalSlots");
+        assertThat(slots.length(), is(1));
+        assertThat(slots.getJSONObject(0).getString("courtScheduleId"), is(keptSessionId));
     }
 
     private void insertLegacyBooking(final String bookingId, final String courtScheduleId) throws SQLException {

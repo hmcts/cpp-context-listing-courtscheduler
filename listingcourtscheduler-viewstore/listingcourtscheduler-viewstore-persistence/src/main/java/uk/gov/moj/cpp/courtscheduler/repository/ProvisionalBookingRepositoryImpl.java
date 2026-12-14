@@ -3,6 +3,7 @@ package uk.gov.moj.cpp.courtscheduler.repository;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
+import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule_;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.ProvisionalBooking;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.ProvisionalBookingKey;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.ProvisionalBookingKey_;
@@ -22,6 +23,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.ParameterExpression;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +69,11 @@ class ProvisionalBookingRepositoryImpl implements ProvisionalBookingRepositoryCu
         return tq.getResultList().stream().findFirst();
     }
 
+    /**
+     * Rows whose session no longer exists are left out. The rota clean-up deletes sessions older
+     * than six months and leaves their provisional_booking rows behind (there is no foreign key);
+     * loading one would fail on its eager session and fail the whole lookup.
+     */
     @Override
     public List<ProvisionalBooking> findByBookingIdIn(final List<String> bookingIds) {
         final CriteriaBuilder criteriaBuilder = entityManager.getCriteriaBuilder();
@@ -78,7 +85,15 @@ class ProvisionalBookingRepositoryImpl implements ProvisionalBookingRepositoryCu
         for (final String bookingId : bookingIds) {
             inClause.value(bookingId);
         }
-        criteriaBuilderQuery.select(root).where(inClause);
+
+        final Subquery<String> sessionStillExists = criteriaBuilderQuery.subquery(String.class);
+        final Root<CourtSchedule> session = sessionStillExists.from(CourtSchedule.class);
+        sessionStillExists.select(session.get(CourtSchedule_.courtScheduleId))
+                .where(criteriaBuilder.equal(session.get(CourtSchedule_.courtScheduleId),
+                        root.get(ProvisionalBooking_.provisionalBookingKey).get(ProvisionalBookingKey_.courtSchedule)
+                                .get(CourtSchedule_.courtScheduleId)));
+
+        criteriaBuilderQuery.select(root).where(inClause, criteriaBuilder.exists(sessionStillExists));
         return entityManager.createQuery(criteriaBuilderQuery).getResultList();
     }
 
