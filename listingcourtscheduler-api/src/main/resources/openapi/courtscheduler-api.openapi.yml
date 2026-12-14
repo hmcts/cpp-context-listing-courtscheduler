@@ -2,8 +2,6 @@ openapi: 3.0.3
 info:
   title: Court Scheduler API
   description: |
-    Spring Boot port of the existing RAML 0.8 contract under
-    listingcourtscheduler-api/src/raml/courtscheduler-api.raml.
     Paths, query parameters, vendor media types and status codes are preserved
     to keep the existing UI clients working without change.
   version: 17.0.76
