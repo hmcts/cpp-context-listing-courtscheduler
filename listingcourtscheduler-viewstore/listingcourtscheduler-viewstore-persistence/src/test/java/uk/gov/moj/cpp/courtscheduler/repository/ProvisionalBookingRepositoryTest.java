@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import jakarta.persistence.EntityManager;
+
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.junit.jupiter.api.AfterEach;
@@ -29,10 +31,12 @@ class ProvisionalBookingRepositoryTest extends uk.gov.moj.cpp.courtscheduler.rep
     private CourtScheduleRepository courtScheduleRepository;
     @Autowired
     private ProvisionalBookingRepository provisionalBookingRepository;
+    @Autowired
+    private EntityManager entityManager;
+    // Native: loading a row whose session a test deleted would fail on its eager session.
     @AfterEach
     public void tearDown() {
-        final List<ProvisionalBooking> all = provisionalBookingRepository.findAll();
-        all.forEach(provisionalBooking -> provisionalBookingRepository.remove(provisionalBooking));
+        entityManager.createNativeQuery("DELETE FROM provisional_booking").executeUpdate();
     }
 
     @Test
@@ -111,6 +115,36 @@ class ProvisionalBookingRepositoryTest extends uk.gov.moj.cpp.courtscheduler.rep
 
         assertThat(provisionalBookingList.isEmpty(), is(false));
         assertThat(provisionalBookingList.size(), is(2));
+    }
+
+    /**
+     * LPT-2765: the rota clean-up deletes sessions older than six months and leaves their
+     * provisional_booking rows behind (there is no foreign key). Loading such a row fails on its
+     * eager session, which turned GET /unconfirmedBooking into a 500 and sent progression's
+     * next-hearings request to the DLQ. A row whose session is gone is left out instead.
+     */
+    @Test
+    void shouldLeaveOutRowsWhoseSessionHasBeenDeleted() {
+        final String bookingId = random(String.class);
+        final ProvisionalBooking onKeptSession = random(ProvisionalBooking.class);
+        final ProvisionalBooking onDeletedSession = random(ProvisionalBooking.class);
+        onKeptSession.getProvisionalBookingKey().setBookingId(bookingId);
+        onDeletedSession.getProvisionalBookingKey().setBookingId(bookingId);
+        courtScheduleRepository.save(onKeptSession.getProvisionalBookingKey().getCourtSchedule());
+        courtScheduleRepository.save(onDeletedSession.getProvisionalBookingKey().getCourtSchedule());
+        provisionalBookingRepository.save(onKeptSession);
+        provisionalBookingRepository.save(onDeletedSession);
+        entityManager.flush();
+        entityManager.createNativeQuery("DELETE FROM court_schedule WHERE id = :id")
+                .setParameter("id", onDeletedSession.getProvisionalBookingKey().getCourtSchedule().getCourtScheduleId())
+                .executeUpdate();
+        entityManager.clear();
+
+        final List<ProvisionalBooking> found = provisionalBookingRepository.findByBookingIdIn(List.of(bookingId));
+
+        assertThat(found.size(), is(1));
+        assertThat(found.get(0).getProvisionalBookingKey().getCourtSchedule().getCourtScheduleId(),
+                is(onKeptSession.getProvisionalBookingKey().getCourtSchedule().getCourtScheduleId()));
     }
 
     @Test
