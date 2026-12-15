@@ -16,8 +16,10 @@ import static uk.gov.moj.cpp.courtscheduler.integration.utils.RestPoller.poll;
 
 import uk.gov.moj.cpp.courtscheduler.integration.utils.RequestParams;
 import uk.gov.moj.cpp.courtscheduler.integration.utils.ResponseData;
+import uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil;
 import uk.gov.moj.cpp.courtscheduler.domain.AvailabilityDayOfWeek;
 import uk.gov.moj.cpp.courtscheduler.domain.SessionType;
+import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciary;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciaryKey;
@@ -1800,15 +1802,20 @@ class JudiciaryAvailabilityIT extends AbstractIT {
 
     @Test
     void shouldDeactivateJudiciaryFromCourtScheduleWhenRuleDatesShrinkOnUpdate() throws Exception {
+        StubUtil.stubChangeJudiciaryForHearingsCommand();
+
         final String ruleId = randomUUID().toString();
         final String judiciaryId = randomUUID().toString();
         final String courtHouseId = randomUUID().toString();
         final String courtScheduleId = randomUUID().toString();
+        final String hearingId = randomUUID().toString();
 
         // Court schedule date at today+30 — within the original wide rule window
         final LocalDate sessionDate = futureDate(30);
-        databaseSeeder.insertCourtSchedule(buildCourtSchedule(courtScheduleId, sessionDate));
+        final CourtSchedule cs = buildCourtSchedule(courtScheduleId, sessionDate);
+        databaseSeeder.insertCourtSchedule(cs);
         databaseSeeder.saveJudiciarySchedule(buildCourtScheduleJudiciary(courtScheduleId, judiciaryId));
+        databaseSeeder.insertAllocatedListing(buildAllocatedListing(cs, hearingId));
 
         // Rule covers today+1 to today+60 — wide window encompassing session at today+30
         databaseSeeder.insertJudiciaryAvailabilityRule(
@@ -1842,18 +1849,25 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         // Deactivation is synchronous — committed before HTTP 200 is returned
         assertFalse(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
                 "Judge should be deactivated from court schedule after rule dates shrink");
+        assertThat("Listing sync command should be sent for the hearing on the deactivated session",
+                StubUtil.countChangeJudiciaryForHearingsRequestsContaining(hearingId), greaterThan(0));
     }
 
     @Test
     void shouldDeactivateJudiciaryFromCourtScheduleWhenRuleDeleted() throws Exception {
+        StubUtil.stubChangeJudiciaryForHearingsCommand();
+
         final String ruleId = randomUUID().toString();
         final String judiciaryId = randomUUID().toString();
         final String courtHouseId = randomUUID().toString();
         final String courtScheduleId = randomUUID().toString();
+        final String hearingId = randomUUID().toString();
 
         final LocalDate sessionDate = futureDate(14);
-        databaseSeeder.insertCourtSchedule(buildCourtSchedule(courtScheduleId, sessionDate));
+        final CourtSchedule cs = buildCourtSchedule(courtScheduleId, sessionDate);
+        databaseSeeder.insertCourtSchedule(cs);
         databaseSeeder.saveJudiciarySchedule(buildCourtScheduleJudiciary(courtScheduleId, judiciaryId));
+        databaseSeeder.insertAllocatedListing(buildAllocatedListing(cs, hearingId));
 
         databaseSeeder.insertJudiciaryAvailabilityRule(
                 ruleId, judiciaryId, courtHouseId,
@@ -1877,6 +1891,22 @@ class JudiciaryAvailabilityIT extends AbstractIT {
 
         assertFalse(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
                 "Judge should be deactivated from court schedule after rule deletion");
+        assertThat("Listing sync command should be sent for the hearing on the deactivated session",
+                StubUtil.countChangeJudiciaryForHearingsRequestsContaining(hearingId), greaterThan(0));
+    }
+
+    private AllocatedListing buildAllocatedListing(final CourtSchedule cs, final String hearingId) {
+        final AllocatedListing al = RANDOM.nextObject(AllocatedListing.class);
+        al.setId(randomUUID().toString());
+        al.setCourtScheduleId(cs.getCourtScheduleId());
+        al.setOucode(cs.getOuCode());
+        al.setCourtRoomId(cs.getCourtRoomNumber());
+        al.setHearingStartTime(cs.getSessionDate().atTime(10, 0).toInstant(ZoneOffset.UTC));
+        al.setDuration(60);
+        al.setHearingId(hearingId);
+        al.setBookingId(randomUUID().toString());
+        al.setSource("LISTING");
+        return al;
     }
 
     private boolean isJudiciaryActiveOnCourtSchedule(final String judiciaryId, final String courtScheduleId) {

@@ -524,7 +524,7 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
-    void shouldReturnCombinedAffectedIdsAndDeactivateWhenBothDatesShink() {
+    void shouldReturnCombinedAffectedIdsAndDeactivateWhenBothDatesShrink() {
         final String ruleId = randomUUID().toString();
         final String courtScheduleId1 = randomUUID().toString();
         final String courtScheduleId2 = randomUUID().toString();
@@ -644,6 +644,37 @@ class JudiciaryAvailabilityServiceTest {
         final List<String> result = service.deleteJudiciaryAvailabilityRule(request);
 
         verify(repository).remove(existingRule);
+        assertThat(result.isEmpty(), is(true));
+        verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
+                any(), any(), any());
+        verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
+                any(), any(), any());
+    }
+
+    @Test
+    void shouldReturnEmptyListAndNotDeactivateOnUpdateWhenRuleHasNullDates() {
+        final String ruleId = randomUUID().toString();
+
+        final JudiciaryAvailabilityRule existingRule = new JudiciaryAvailabilityRule();
+        existingRule.setId(ruleId);
+        existingRule.setJudiciaryId(judiciaryId);
+        existingRule.setFromDate(null);
+        existingRule.setToDate(null);
+        existingRule.setRepeatDays(new java.util.ArrayList<>());
+
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        request.setRuleId(ruleId);
+        request.setJudiciaryId(judiciaryId);
+        request.setCourtHouseId(courtHouseId);
+        request.setStartDate(null);
+        request.setEndDate(null);
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
+
+        when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
+
+        final List<String> result = service.updateJudiciaryAvailabilityRule(request);
+
+        verify(repository).save(existingRule);
         assertThat(result.isEmpty(), is(true));
         verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
                 any(), any(), any());
