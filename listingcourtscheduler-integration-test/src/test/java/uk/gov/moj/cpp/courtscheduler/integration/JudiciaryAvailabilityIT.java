@@ -67,6 +67,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
     private static final String VALIDATION_ERROR = "validationError";
     private static final String VALIDATION_RESULT = "validationResult";
     private static final String WITH_JUDICIARY = "withJudiciary";
+    private static final String MONDAY = "Monday";
 
 
     private static final String AVAILABILITY_RULES_ADD = "/judiciaries/availability-rules/add";
@@ -1120,7 +1121,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .filter(r -> ruleId.equals(r.getString("id")))
                 .findFirst()
                 .orElseThrow();
-        assertThat(seededRule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains("Monday"));
+        assertThat(seededRule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY));
     }
 
     @Test
@@ -1405,7 +1406,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         assertThat(rule.getString(COURT_HOUSE_ID), is(courtHouseId));
         assertThat(rule.getString(START_DATE), is(startDate.format(DATE_FORMATTER)));
         assertThat(rule.getString(END_DATE), is(endDate.format(DATE_FORMATTER)));
-        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains("Monday", "Tuesday"));
+        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY, "Tuesday"));
     }
 
     @Test
@@ -1763,7 +1764,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(RULE_ID, ruleId)
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
-                .add(REPEAT_DAYS, Json.createArrayBuilder().add("Monday").build())
+                .add(REPEAT_DAYS, Json.createArrayBuilder().add(MONDAY).build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(3).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")
@@ -1827,7 +1828,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
                 .add(REPEAT_DAYS, Json.createArrayBuilder()
-                        .add("Monday").add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(15).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")

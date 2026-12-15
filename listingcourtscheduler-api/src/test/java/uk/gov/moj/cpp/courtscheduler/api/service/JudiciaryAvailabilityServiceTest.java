@@ -444,7 +444,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(oldFrom);
         request.setEndDate(newTo);
-        request.setRepeatDays(Arrays.asList("Monday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
         when(courtScheduleJudiciaryRepository.findCourtScheduleIdsByJudiciaryAndDateRange(
@@ -478,7 +478,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(newFrom);
         request.setEndDate(oldTo);
-        request.setRepeatDays(Arrays.asList("Monday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
         when(courtScheduleJudiciaryRepository.findCourtScheduleIdsByJudiciaryAndDateRange(
@@ -511,7 +511,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(from);
         request.setEndDate(to);
-        request.setRepeatDays(Arrays.asList("Monday", "Tuesday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2, "Tuesday"));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
 
@@ -544,7 +544,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(newFrom);
         request.setEndDate(newTo);
-        request.setRepeatDays(Arrays.asList("Monday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
         when(courtScheduleJudiciaryRepository.findCourtScheduleIdsByJudiciaryAndDateRange(
@@ -583,7 +583,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(newFrom);
         request.setEndDate(oldTo);
-        request.setRepeatDays(Arrays.asList("Monday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
 
@@ -614,7 +614,7 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(oldFrom);
         request.setEndDate(newTo);
-        request.setRepeatDays(Arrays.asList("Monday"));
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
 
