@@ -44,7 +44,25 @@ public class SlotsSearchService {
     @Inject
     private CourtScheduleRepository courtScheduleRepository;
 
+    // LPT-2770: count and page read one snapshot. Must be called from outside this class,
+    // through the Spring proxy, or the annotation does not apply.
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public JsonObject searchWithMinAvailableSlots(final HearingSlotRequestParam hearingSlotRequestParam) {
+        return search(hearingSlotRequestParam);
+    }
+
     public JsonObject search(final HearingSlotRequestParam hearingSlotRequestParam) {
+
+        // LPT-2770: isSlotBased=false asks for no slot-based sessions; the filter returns only those
+        if (hearingSlotRequestParam.minAvailableSlots() != null
+                && Boolean.FALSE.equals(hearingSlotRequestParam.isSlotBased())) {
+            return Json.createObjectBuilder()
+                    .add(RequestParameterConstant.RESULTS.getLabel(), 0)
+                    .add(RequestParameterConstant.PAGE_COUNT.getLabel(), 0)
+                    .add(RequestParameterConstant.HEARING_SLOTS.getLabel(), Json.createArrayBuilder())
+                    .build();
+        }
 
         final Pair<Integer, List<CourtSchedule>> courtSchedules;
 
@@ -79,9 +97,12 @@ public class SlotsSearchService {
         LOGGER.info("PRF: Time taken for validation : {}", (endCourtScheduleQuery - startCourtScheduleQuery) / 1_000_000);
 
         final long startFiltering = System.nanoTime();
-        final List<CourtSchedule> overbookingFilteredSchedules = overbookingFilter(courtSchedules.getValue(),
-                hearingSlotRequestParam.showOverbookedSlots(), hearingSlotRequestParam.duration());
-        final List<CourtSchedule> filteredCourtSchedules = deduplicateSchedules(overbookingFilteredSchedules);
+        // LPT-2770: with minAvailableSlots the SQL has already applied capacity to the page and the count
+        final List<CourtSchedule> capacityFiltered = hearingSlotRequestParam.minAvailableSlots() == null
+                ? overbookingFilter(courtSchedules.getValue(), hearingSlotRequestParam.showOverbookedSlots(),
+                        hearingSlotRequestParam.duration())
+                : courtSchedules.getValue();
+        final List<CourtSchedule> filteredCourtSchedules = deduplicateSchedules(capacityFiltered);
 
         final long endFiltering = System.nanoTime();
         LOGGER.info("PRF: Time taken for filtering : {}", (endFiltering - startFiltering) / 1_000_000);
@@ -119,7 +140,8 @@ public class SlotsSearchService {
                 requestParam.courtRoomId(), requestParam.courtRoomNumber(), requestParam.businessType(),
                 MULTIDAY_COURT_SESSION, MULTIDAY_IS_SLOT_BASED, requestParam.hearingStartTime(),
                 requestParam.showOverbookedSlots(),
-                requestParam.duration(), requestParam.status(), requestParam.jurisdiction());
+                requestParam.duration(), requestParam.status(), requestParam.jurisdiction(),
+                requestParam.minAvailableSlots()); // LPT-2770: carried, so the forced is_slot_based=false finds nothing
 
         // Discover viable rooms first, then load their full schedule rows.
         final List<CourtSchedule> candidates = courtScheduleRepository

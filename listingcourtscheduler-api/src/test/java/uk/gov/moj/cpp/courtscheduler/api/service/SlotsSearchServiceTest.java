@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.moj.cpp.courtscheduler.common.Jurisdiction.CROWN;
 import static uk.gov.moj.cpp.courtscheduler.common.Jurisdiction.MAGISTRATES;
@@ -48,6 +49,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class SlotsSearchServiceTest {
@@ -1773,4 +1776,60 @@ class SlotsSearchServiceTest {
                 duration, null, jurisdiction);
     }
 
+    // ---- LPT-2770: minAvailableSlots ----
+
+    /** LPT-2770: a single-day request carrying minAvailableSlots. */
+    private static HearingSlotRequestParam minAvailableSlotsRequest(final String jurisdiction, final String businessType,
+                                                                    final Boolean isSlotBased, final String duration,
+                                                                    final Integer minAvailableSlots) {
+        return new HearingSlotRequestParam(ADULT_YOUTH, DATE_2026_08_17, DATE_2026_08_17,
+                null, null, C13_BR00, "10", "1", null, null, businessType, null, isSlotBased, null, false,
+                duration, null, jurisdiction, minAvailableSlots);
+    }
+
+    @Test
+    void minAvailableSlots_shouldKeepRowsTheSqlReturnedEvenWhenFull() { // LPT-2770 S1
+        final CourtSchedule full = createSlotBasedCourtSchedule(false, false, 30, 30);
+        final HearingSlotRequestParam param = minAvailableSlotsRequest(MAGISTRATES.name(), null, true, null, 1);
+        when(courtScheduleRepository.getCourtSchedules(param)).thenReturn(Pair.of(1, List.of(full)));
+
+        final JsonObject result = slotsSearchService.search(param);
+
+        assertThat(result.getInt(RESULTS), is(1));
+        assertThat(result.getInt(PAGE_COUNT), is(1));
+        assertThat(result.getJsonArray(HEARING_SLOTS), hasSize(1));
+        assertThat(result.getJsonArray(HEARING_SLOTS).getJsonObject(0).getString("courtScheduleId"),
+                is(full.getCourtScheduleId()));
+    }
+
+    @Test
+    void minAvailableSlots_shouldBeCarriedIntoTheMultidayRequest() { // LPT-2770 S2
+        when(courtScheduleRepository.getMultidayHearingSlotCandidates(any(), anyInt())).thenReturn(List.of());
+
+        final JsonObject result = slotsSearchService.search(minAvailableSlotsRequest(CROWN_2, null, true, VALUE_720, 5));
+
+        assertThat(capturedMultidayRequest().minAvailableSlots(), is(5));
+        assertThat(result.getInt(RESULTS), is(0));
+    }
+
+    @Test
+    void minAvailableSlots_withIsSlotBasedFalse_shouldReturnEmptyWithoutQuerying() { // LPT-2770 S3
+        final JsonObject result = slotsSearchService.search(
+                minAvailableSlotsRequest(MAGISTRATES.name(), APPLS_2, false, null, 5));
+
+        assertThat(result.getInt(RESULTS), is(0));
+        assertThat(result.getInt(PAGE_COUNT), is(0));
+        assertThat(result.getJsonArray(HEARING_SLOTS), is(empty()));
+        verifyNoInteractions(courtScheduleRepository);
+    }
+
+    @Test
+    void searchWithMinAvailableSlots_shouldBeReadOnlyRepeatableRead() throws NoSuchMethodException { // LPT-2770 S4
+        final Transactional transactional = SlotsSearchService.class
+                .getMethod("searchWithMinAvailableSlots", HearingSlotRequestParam.class)
+                .getAnnotation(Transactional.class);
+
+        assertThat(transactional.readOnly(), is(true));
+        assertThat(transactional.isolation(), is(Isolation.REPEATABLE_READ));
+    }
 }

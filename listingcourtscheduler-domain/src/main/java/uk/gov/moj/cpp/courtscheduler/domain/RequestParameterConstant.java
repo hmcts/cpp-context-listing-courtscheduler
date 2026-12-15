@@ -60,6 +60,8 @@ public enum RequestParameterConstant {
     INDEX("index"),
     COURT_SCHEDULE_IDS("courtScheduleIds"),
     AVAILABLE_DURATION_MINS("availableDurationMins"),
+    // LPT-2770: optional capacity filter on GET /hearingslots
+    MIN_AVAILABLE_SLOTS("minAvailableSlots"),
     ;
 
     private final String name;

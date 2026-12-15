@@ -374,6 +374,12 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                 ORDER BY cs.session_start, cs.court_house_name, cs.court_room_name, cs.court_session, cs.rota_business_type
             """;
 
+    // LPT-2770: same GROUP BY / ORDER BY with cs.id as the last sort key, so pages are a unique
+    // order when minAvailableSlots is sent. The shared constant is left alone: the multi-day
+    // re-hydrate query reuses it, and the SQL without the parameter must not change.
+    private static final String GET_HEARING_SLOTS_QUERY_GROUP_BY_ID_TIE_BREAK =
+            GET_HEARING_SLOTS_QUERY_GROUP_BY.stripTrailing() + ", cs.id\n";
+
     private static final String GET_HEARING_SLOTS_QUERY_PAGINATION = """
             LIMIT :pageSize OFFSET :offset
             """;
@@ -426,6 +432,16 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
     private static final String NATIVE_QUERY_COURT_SCHEDULE_MAPPING_SLOTS = "CourtScheduleEntityMappingForSlots";
     private static final String NATIVE_QUERY_COURT_SCHEDULE_MAPPING_ALL = "CourtScheduleEntityMappingForAllFields";
     private static final int SLOT_DEFAULT = 1;
+    // LPT-2770: counted the same way as the reserve-time capacity check
+    // (AllocatedListingRepositoryImpl): every allocated_listings row, with no expires_at filter,
+    // so unconfirmed holds count as taken. Carries its own is_slot_based term because a
+    // businessType drops the isSlotBased predicate.
+    private static final String MIN_AVAILABLE_SLOTS_PREDICATE =
+            " AND cs.is_slot_based = true"
+            + " AND (cs.is_overbooking_allowed = true"
+            + " OR cs.max_slot - (SELECT COUNT(*) FROM allocated_listings al_free"
+            + " WHERE al_free.court_schedule_id = cs.id) >= :minAvailableSlots)";
+    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots";
     private static final int DEFAULT_DURATION_TO_BE_RETURNED = 20;
     private static final String HEARING_START_TIME = "hearingStartTime";
     private static final String IS_DRAFT = "isDraft";
@@ -1529,7 +1545,8 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         LOGGER.debug("getCourtSchedules paginated row count: {}", paginatedSchedules.size());
 
         if (paginatedSchedules.isEmpty()) {
-            return Pair.of(0, Collections.emptyList());
+            // LPT-2770: keep the filtered total on a page past the end; unchanged without the parameter
+            return Pair.of(requestParam.minAvailableSlots() == null ? 0 : totalCount, Collections.emptyList());
         }
 
         final List<uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule> domainSchedules =
@@ -1760,6 +1777,11 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
             params.put("jurisdiction", requestParam.jurisdiction());
         }
 
+        // LPT-2770: bound for count, page and discovery queries alike
+        if (requestParam.minAvailableSlots() != null) {
+            params.put(MIN_AVAILABLE_SLOTS, requestParam.minAvailableSlots());
+        }
+
         if (!isCountQuery) {
             // Add pagination parameters
             final int pageSize = Integer.parseInt(requestParam.pageSize());
@@ -1774,7 +1796,10 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
     private String buildFullQuery(final HearingSlotRequestParam requestParam) {
         final StringBuilder query = new StringBuilder(HEARING_SLOTS_QUERY_INITIAL_CAPACITY).append(GET_HEARING_SLOTS_QUERY_MANDATORY_PARAMS);
         appendOptionalPredicates(query, requestParam);
-        query.append(GET_HEARING_SLOTS_QUERY_GROUP_BY)
+        // LPT-2770: unique page order when the capacity filter is on; unchanged without it
+        query.append(requestParam.minAvailableSlots() == null
+                        ? GET_HEARING_SLOTS_QUERY_GROUP_BY
+                        : GET_HEARING_SLOTS_QUERY_GROUP_BY_ID_TIE_BREAK)
                 .append(GET_HEARING_SLOTS_QUERY_PAGINATION);
 
         return query.toString();
@@ -1843,6 +1868,11 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
 
         if (StringUtils.isNotBlank(requestParam.jurisdiction())) {
             query.append(" AND cs.jurisdiction = :jurisdiction");
+        }
+
+        // LPT-2770: slot-based sessions with at least minAvailableSlots free, or that allow overbooking
+        if (requestParam.minAvailableSlots() != null) {
+            query.append(MIN_AVAILABLE_SLOTS_PREDICATE);
         }
     }
 
