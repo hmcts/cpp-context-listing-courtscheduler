@@ -6,10 +6,13 @@ import jakarta.json.Json;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonValue;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.StringReader;
+import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -41,6 +44,12 @@ import uk.gov.moj.cpp.courtscheduler.openapi.api.HearingslotsOpenApi;
 public class HearingSlotsApi implements HearingslotsOpenApi {
 
     private static final Logger LOG = LoggerFactory.getLogger(HearingSlotsApi.class);
+    // LPT-2770: a constant, because PMD rejects a literal in the if/else that now picks the search
+    private static final String GET_HEARING_IDS_ACCEPT = "application/vnd.courtscheduler.get.hearing.ids+json";
+    // LPT-2770: Spring's Integer binding reads "2 5" as 25 and "0x19" as hex, so the raw value is checked as plain decimal
+    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots";
+    private static final Pattern DECIMAL_INTEGER = Pattern.compile("^-?[0-9]+$");
+    private static final String MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER = "minAvailableSlots must be a whole number";
 
     private final SlotsUpdateService slotsUpdateService;
     private final SlotsSearchService slotsSearchService;
@@ -119,7 +128,10 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
                                                                final String hearingStartTime,
                                                                final String availableDurationMins,
                                                                final Boolean showOverbookedSlots,
-                                                               final String status) {
+                                                               final String status,
+                                                               final Integer minAvailableSlots) { // LPT-2770
+        final HttpServletRequest request = currentRequest();
+        checkRawMinAvailableSlots(request); // LPT-2770
         final Map<String, Object> qp = new LinkedHashMap<>();
         qp.put("panel", panel);
         qp.put("sessionStartDate", sessionStartDate);
@@ -139,6 +151,8 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
         if (availableDurationMins != null) { qp.put("availableDurationMins", availableDurationMins); }
         if (showOverbookedSlots != null) { qp.put("showOverbookedSlots", showOverbookedSlots.toString()); }
         if (status != null) { qp.put("status", status); }
+        // LPT-2770: kept as a string in the map, like every other parameter
+        if (minAvailableSlots != null) { qp.put(MIN_AVAILABLE_SLOTS, minAvailableSlots.toString()); }
 
         final HearingSlotRequestParam param = hearingSlotRequestParamConverter.convert(toJsonObject(qp));
 
@@ -147,19 +161,48 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
             throw new ValidationException(validate);
         }
 
-        final String accept = currentAcceptHeader();
-        final JsonObject result = "application/vnd.courtscheduler.get.hearing.ids+json".equals(accept)
-                ? allocatedListingService.getHearingIds(param)
-                : slotsSearchService.search(param);
+        final String accept = request == null ? null : request.getHeader("Accept");
+        final JsonObject result;
+        if (GET_HEARING_IDS_ACCEPT.equals(accept)) {
+            result = allocatedListingService.getHearingIds(param);
+        } else if (param.minAvailableSlots() == null) {
+            result = slotsSearchService.search(param);
+        } else {
+            // LPT-2770: through the proxy, so the REPEATABLE READ annotation applies
+            result = slotsSearchService.searchWithMinAvailableSlots(param);
+        }
         return ResponseEntity.ok(jsonObjectAsMap(result));
     }
 
-    private static String currentAcceptHeader() {
+    private static HttpServletRequest currentRequest() {
         final ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attrs == null) {
             return null;
         }
-        return attrs.getRequest().getHeader("Accept");
+        return attrs.getRequest();
+    }
+
+    /**
+     * LPT-2770: a sent, non-blank minAvailableSlots must be plain decimal digits (an optional leading
+     * '-' still reaches the validator's "1 or more" rule) and fit an int. Blank stays "not sent".
+     */
+    private static void checkRawMinAvailableSlots(final HttpServletRequest request) {
+        if (request == null) {
+            return;
+        }
+        final String raw = request.getParameter(MIN_AVAILABLE_SLOTS);
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        if (!DECIMAL_INTEGER.matcher(raw).matches() || !fitsInt(raw)) {
+            throw new ValidationException(Json.createObjectBuilder()
+                    .add("errorMessage", MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER)
+                    .build());
+        }
+    }
+
+    private static boolean fitsInt(final String decimal) {
+        return new BigInteger(decimal).bitLength() < Integer.SIZE;
     }
 
     /** Top-level flatten so the response shape matches the legacy {@code envelope.payload} body. */

@@ -282,6 +282,11 @@ paths:
           description: Status filter for court schedules
           schema: { type: string, enum: [DRAFT, FINAL, ALL], default: ALL }
         - in: query
+          name: minAvailableSlots
+          required: false
+          description: "LPT-2770. 1 or more. Only slot-based sessions with at least this many free slots; unconfirmed holds count as taken; overbookable slot-based sessions always returned; results and pageCount count the filtered set"
+          schema: { type: integer }
+        - in: query
           name: jurisdiction
           required: true
           description: Court jurisdiction type

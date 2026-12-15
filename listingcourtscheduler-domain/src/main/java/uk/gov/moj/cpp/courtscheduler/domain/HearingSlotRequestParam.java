@@ -19,7 +19,9 @@ public record HearingSlotRequestParam(String panel,
                                       Boolean showOverbookedSlots,
                                       String duration,
                                       String status,
-                                      String jurisdiction) {
+                                      String jurisdiction,
+                                      // LPT-2770: optional capacity filter; null when not sent
+                                      Integer minAvailableSlots) {
 
     private static final String CROWN = "CROWN";
 
@@ -31,6 +33,18 @@ public record HearingSlotRequestParam(String panel,
      * to agree on this one predicate.
      */
     public static final int FULL_DAY_DURATION_MINS = 360;
+
+    /** LPT-2770: every caller that predates minAvailableSlots. */
+    public HearingSlotRequestParam(final String panel, final String sessionStartDate, final String sessionEndDate,
+                                   final String exactHearingStartDateTime, final String oucodeL2Code, final String ouCode,
+                                   final String pageSize, final String pageNumber, final String courtRoomId,
+                                   final String courtRoomNumber, final String businessType, final String courtSession,
+                                   final Boolean isSlotBased, final String hearingStartTime, final Boolean showOverbookedSlots,
+                                   final String duration, final String status, final String jurisdiction) {
+        this(panel, sessionStartDate, sessionEndDate, exactHearingStartDateTime, oucodeL2Code, ouCode, pageSize, pageNumber,
+                courtRoomId, courtRoomNumber, businessType, courtSession, isSlotBased, hearingStartTime, showOverbookedSlots,
+                duration, status, jurisdiction, null);
+    }
 
     /**
      * SPRDT-1276: the discriminator for "this search can only be satisfied by whole,
@@ -79,7 +93,8 @@ public record HearingSlotRequestParam(String panel,
                 && Objects.equals(showOverbookedSlots(), that.showOverbookedSlots()) &&
                 Objects.equals(duration(), that.duration()) &&
                 Objects.equals(status(), that.status()) &&
-                Objects.equals(jurisdiction(), that.jurisdiction());
+                Objects.equals(jurisdiction(), that.jurisdiction()) &&
+                Objects.equals(minAvailableSlots(), that.minAvailableSlots()); // LPT-2770
     }
 
     @Override
@@ -87,6 +102,6 @@ public record HearingSlotRequestParam(String panel,
         return Objects.hash(panel(), sessionStartDate(), sessionEndDate(), exactHearingStartDateTime(), oucodeL2Code(),
                 ouCode(), pageSize(), pageNumber(), courtRoomId(), courtRoomNumber(),
                 businessType(), courtSession(), isSlotBased(), hearingStartTime(), showOverbookedSlots(), duration(),
-                status(), jurisdiction());
+                status(), jurisdiction(), minAvailableSlots()); // LPT-2770
     }
 }

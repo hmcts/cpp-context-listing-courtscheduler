@@ -366,6 +366,10 @@ protocols: [ HTTP, HTTPS ]
         enum: [ DRAFT, FINAL, ALL ]
         required: false
         default: ALL
+      minAvailableSlots:
+        description: LPT-2770. 1 or more. Only slot-based sessions with at least this many free slots; unconfirmed holds count as taken; overbookable slot-based sessions always returned; results and pageCount count the filtered set
+        type: integer
+        required: false
       jurisdiction:
         description: Court jurisdiction type
         type: string

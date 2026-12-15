@@ -53,8 +53,13 @@ public class HearingSlotRequestParamConverter implements Converter<JsonObject, H
         final String jurisdiction = jsonObject.containsKey(RequestParameterConstant.JURISDICTION.getLabel()) ?
                 jsonObject.getString(RequestParameterConstant.JURISDICTION.getLabel()) : null;
 
+        // LPT-2770: arrives as a string (see the note above); absent means not sent
+        final Integer minAvailableSlots = jsonObject.containsKey(RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel()) ?
+                Integer.valueOf(jsonObject.getString(RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel())) : null;
+
         return new HearingSlotRequestParam(panel, startDate, endDate, exactHearingStartDateTime, ouLevel, ouCode, pageSize,
-                pageNumber, courtRoomId, courtRoomNumber, businessType, courtSession, isSlotBased, hearingStartTime, showOverbookingSlots, duration, status, jurisdiction);
+                pageNumber, courtRoomId, courtRoomNumber, businessType, courtSession, isSlotBased, hearingStartTime, showOverbookingSlots, duration, status, jurisdiction,
+                minAvailableSlots);
     }
 
     private static boolean readFlexibleBoolean(final JsonObject jsonObject, final String key) {
