@@ -660,7 +660,7 @@ class JudiciaryAvailabilityServiceTest {
         existingRule.setJudiciaryId(judiciaryId);
         existingRule.setFromDate(null);
         existingRule.setToDate(null);
-        existingRule.setRepeatDays(new java.util.ArrayList<>());
+        existingRule.setRepeatDays(new ArrayList<>());
 
         final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
         request.setRuleId(ruleId);
