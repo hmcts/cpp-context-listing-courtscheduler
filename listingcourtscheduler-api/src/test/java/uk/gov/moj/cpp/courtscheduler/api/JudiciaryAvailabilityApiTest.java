@@ -1,31 +1,152 @@
 package uk.gov.moj.cpp.courtscheduler.api;
 
-import org.junit.jupiter.api.Disabled;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import java.util.Collections;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import uk.gov.moj.cpp.courtscheduler.api.service.JudiciaryAvailabilityService;
+import uk.gov.moj.cpp.courtscheduler.api.service.SearchAvailableJudiciariesService;
+import uk.gov.moj.cpp.courtscheduler.api.service.rota.helper.ChangeJudiciaryForHearingsHelper;
+import uk.gov.moj.cpp.courtscheduler.api.validator.JudiciaryAvailabilityRuleApiValidator;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.DeleteJudiciaryAvailabilityRuleRequest;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.UpdateJudiciaryAvailabilityRuleRequest;
 
 /**
- * <strong>Disabled — pending rewrite onto the Spring Boot {@link JudiciaryAvailabilityApi}.</strong>
+ * Unit tests for the sync-to-listing behaviour added to {@link JudiciaryAvailabilityApi}
+ * for update and delete availability-rule endpoints (Scenarios 1-3 in SPRDT-xxxx).
  *
- * <p>The original 978-line test (preserved in git history) was driven by Justice
- * Services framework primitives — {@code Enveloper}, {@code Requester},
- * {@code JsonEnvelope}, the {@code DefaultJsonEnvelopeProvider} — and asserted
- * envelope-shaped responses from a CDI controller method like
- * {@code addJudiciaryAvailabilityRule(JsonEnvelope, Requester) → JsonEnvelope}.</p>
- *
- * <p>The Spring Boot port (see {@link JudiciaryAvailabilityApi}) replaces every
- * one of those signatures: methods now take {@code Map<String,Object>} bodies and
- * return {@code ResponseEntity}. Every {@code @Test} method's setup ({@code Enveloper}
- * mocks), action ({@code api.foo(envelope, requester)}) and assertion (envelope
- * payload shape) needs to be re-expressed against the new API. That's individual
- * per-method work, not a mechanical migration.</p>
- *
- * <p>The bulk of the behaviour is re-asserted by the integration-test module's
- * {@code JudiciaryAvailabilityIT} and {@code JudiciaryAvailabilityIntegrationTest},
- * so this is left as a placeholder rather than deleted to keep the migration
- * debt visible. See {@link RotaFileProcessorApiTest} for the rewrite pattern
- * once you decide to invest the time.</p>
+ * <p>See {@link RotaFileProcessorApiTest} for the rewrite-pattern used here.</p>
  */
-// Deliberate: intentional empty placeholder kept to track migration debt; it has no test cases by design
-@SuppressWarnings("PMD.TestClassWithoutTestCases")
-@Disabled("Awaiting per-test rewrite onto Spring controller signatures — see Javadoc and RotaFileProcessorApiTest as the template.")
+@ExtendWith(MockitoExtension.class)
 class JudiciaryAvailabilityApiTest {
+
+    private static final JsonObject EMPTY_ERRORS = Json.createObjectBuilder().build();
+
+    @Mock
+    private JudiciaryAvailabilityService judiciaryAvailabilityService;
+
+    @Mock
+    private SearchAvailableJudiciariesService searchAvailableJudiciariesService;
+
+    @Mock
+    private JudiciaryAvailabilityRuleApiValidator validator;
+
+    @Mock
+    private ObjectMapper objectMapper;
+
+    @Mock
+    private ChangeJudiciaryForHearingsHelper changeJudiciaryForHearingsHelper;
+
+    @InjectMocks
+    private JudiciaryAvailabilityApi api;
+
+    // ----- updateJudiciaryAvailabilityRule -----
+
+    @Test
+    void shouldCallSyncHelperWhenUpdateReturnsAffectedCourtScheduleIds() {
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        final List<String> affectedIds = List.of("cs-1", "cs-2");
+        final List<JsonObject> payloads = List.of(Json.createObjectBuilder().add("hearingId", "h-1").build());
+
+        when(validator.validateUpdateJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.updateJudiciaryAvailabilityRule(request)).thenReturn(affectedIds);
+        when(changeJudiciaryForHearingsHelper.createChangeJudiciaryForHearingsPayloads(affectedIds)).thenReturn(payloads);
+
+        final ResponseEntity<Void> response = api.updateJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(changeJudiciaryForHearingsHelper).createChangeJudiciaryForHearingsPayloads(eq(affectedIds));
+        verify(changeJudiciaryForHearingsHelper).sendChangeJudiciaryForHearingsCommands(eq(payloads));
+    }
+
+    @Test
+    void shouldNotCallSyncHelperWhenUpdateReturnsNoAffectedIds() {
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+
+        when(validator.validateUpdateJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.updateJudiciaryAvailabilityRule(request)).thenReturn(Collections.emptyList());
+
+        final ResponseEntity<Void> response = api.updateJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(changeJudiciaryForHearingsHelper, never()).createChangeJudiciaryForHearingsPayloads(any());
+        verify(changeJudiciaryForHearingsHelper, never()).sendChangeJudiciaryForHearingsCommands(any());
+    }
+
+    @Test
+    void shouldSwallowRuntimeExceptionFromSyncHelperOnUpdate() {
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+
+        when(validator.validateUpdateJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.updateJudiciaryAvailabilityRule(request)).thenReturn(List.of("cs-1"));
+        when(changeJudiciaryForHearingsHelper.createChangeJudiciaryForHearingsPayloads(any()))
+                .thenThrow(new RuntimeException("downstream unavailable"));
+
+        final ResponseEntity<Void> response = api.updateJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+    }
+
+    // ----- deleteJudiciaryAvailabilityRule -----
+
+    @Test
+    void shouldCallSyncHelperWhenDeleteReturnsAffectedCourtScheduleIds() {
+        final DeleteJudiciaryAvailabilityRuleRequest request = new DeleteJudiciaryAvailabilityRuleRequest();
+        final List<String> affectedIds = List.of("cs-3");
+        final List<JsonObject> payloads = List.of(Json.createObjectBuilder().add("hearingId", "h-2").build());
+
+        when(validator.validateDeleteJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.deleteJudiciaryAvailabilityRule(request)).thenReturn(affectedIds);
+        when(changeJudiciaryForHearingsHelper.createChangeJudiciaryForHearingsPayloads(affectedIds)).thenReturn(payloads);
+
+        final ResponseEntity<Void> response = api.deleteJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(changeJudiciaryForHearingsHelper).createChangeJudiciaryForHearingsPayloads(eq(affectedIds));
+        verify(changeJudiciaryForHearingsHelper).sendChangeJudiciaryForHearingsCommands(eq(payloads));
+    }
+
+    @Test
+    void shouldNotCallSyncHelperWhenDeleteReturnsNoAffectedIds() {
+        final DeleteJudiciaryAvailabilityRuleRequest request = new DeleteJudiciaryAvailabilityRuleRequest();
+
+        when(validator.validateDeleteJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.deleteJudiciaryAvailabilityRule(request)).thenReturn(Collections.emptyList());
+
+        final ResponseEntity<Void> response = api.deleteJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(changeJudiciaryForHearingsHelper, never()).createChangeJudiciaryForHearingsPayloads(any());
+        verify(changeJudiciaryForHearingsHelper, never()).sendChangeJudiciaryForHearingsCommands(any());
+    }
+
+    @Test
+    void shouldSwallowRuntimeExceptionFromSyncHelperOnDelete() {
+        final DeleteJudiciaryAvailabilityRuleRequest request = new DeleteJudiciaryAvailabilityRuleRequest();
+
+        when(validator.validateDeleteJudiciaryAvailabilityRule(request)).thenReturn(EMPTY_ERRORS);
+        when(judiciaryAvailabilityService.deleteJudiciaryAvailabilityRule(request)).thenReturn(List.of("cs-1"));
+        when(changeJudiciaryForHearingsHelper.createChangeJudiciaryForHearingsPayloads(any()))
+                .thenThrow(new RuntimeException("downstream unavailable"));
+
+        final ResponseEntity<Void> response = api.deleteJudiciaryAvailabilityRule(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+    }
 }

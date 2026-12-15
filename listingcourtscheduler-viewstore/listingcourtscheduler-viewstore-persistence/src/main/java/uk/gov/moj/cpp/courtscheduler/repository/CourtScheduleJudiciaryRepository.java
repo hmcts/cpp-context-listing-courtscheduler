@@ -58,6 +58,16 @@ public interface CourtScheduleJudiciaryRepository
     @Modifying
     @Transactional
     @Query("UPDATE CourtScheduleJudiciary csj "
+            + "SET csj.active = false, csj.updatedOn = :updatedOn "
+            + "WHERE csj.id.judiciaryId = :judiciaryId "
+            + "AND csj.id.courtScheduleId IN :courtScheduleIds")
+    void deactivateJudiciaryFromCourtSchedules(@Param("judiciaryId") String judiciaryId,
+                                               @Param(COURT_SCHEDULE_IDS) List<String> courtScheduleIds,
+                                               @Param("updatedOn") Instant updatedOn);
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE CourtScheduleJudiciary csj "
             + "SET csj.position = :position, csj.active = true, csj.updatedOn = :updatedOn "
             + "WHERE csj.id.courtScheduleId = :courtScheduleId AND csj.id.judiciaryId = :judiciaryId")
     void updateCourtScheduleJudiciaryPosition(@Param("position") String position,

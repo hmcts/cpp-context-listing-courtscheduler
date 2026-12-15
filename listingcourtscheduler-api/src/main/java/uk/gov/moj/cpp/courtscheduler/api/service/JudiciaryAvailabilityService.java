@@ -41,6 +41,7 @@ import static uk.gov.moj.cpp.courtscheduler.api.JudiciaryAvailabilityValidationM
 import static uk.gov.moj.cpp.courtscheduler.api.JudiciaryAvailabilityValidationMessages.UNAVAILABILITY_START_DATE_MUST_BE_BETWEEN;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
@@ -93,7 +94,7 @@ public class JudiciaryAvailabilityService {
                 entity.getId(), entity.getUnavailabilities().size());
     }
 
-    public void updateJudiciaryAvailabilityRule(final UpdateJudiciaryAvailabilityRuleRequest request) {
+    public List<String> updateJudiciaryAvailabilityRule(final UpdateJudiciaryAvailabilityRuleRequest request) {
         LOGGER.info("Updating judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
 
         if (request.getRuleId() == null || request.getRuleId().isEmpty()) {
@@ -105,6 +106,10 @@ public class JudiciaryAvailabilityService {
             LOGGER.warn(JUDICIARY_AVAILABILITY_RULE_WITH_ID_NOT_FOUND, Encode.forJava(request.getRuleId()));
             throw new IllegalArgumentException(RULE_NOT_FOUND);
         }
+
+        final String oldJudiciaryId = entity.getJudiciaryId();
+        final LocalDate oldFromDate = entity.getFromDate();
+        final LocalDate oldToDate = entity.getToDate();
 
         populateEntityFields(entity, toDetails(request));
 
@@ -123,9 +128,29 @@ public class JudiciaryAvailabilityService {
         repository.save(entity);
         LOGGER.info("Updated judiciary availability rule with id: {} and {} unavailabilities",
                 entity.getId(), entity.getUnavailabilities().size());
+
+        // Find court schedules now outside the judge's availability and deactivate the assignment
+        final List<String> affectedCourtScheduleIds = new ArrayList<>();
+        final LocalDate newFromDate = request.getStartDate();
+        final LocalDate newToDate = request.getEndDate();
+        if (oldFromDate != null && newFromDate != null && newFromDate.isAfter(oldFromDate)) {
+            affectedCourtScheduleIds.addAll(courtScheduleJudiciaryRepository
+                    .findCourtScheduleIdsByJudiciaryAndDateRange(oldJudiciaryId, oldFromDate, newFromDate.minusDays(1)));
+        }
+        if (oldToDate != null && newToDate != null && newToDate.isBefore(oldToDate)) {
+            affectedCourtScheduleIds.addAll(courtScheduleJudiciaryRepository
+                    .findCourtScheduleIdsByJudiciaryAndDateRange(oldJudiciaryId, newToDate.plusDays(1), oldToDate));
+        }
+        final List<String> distinct = affectedCourtScheduleIds.stream().distinct().toList();
+        if (!distinct.isEmpty()) {
+            LOGGER.info("Deactivating judiciary {} from {} court schedule(s) now outside the updated availability window",
+                    Encode.forJava(oldJudiciaryId), distinct.size());
+            courtScheduleJudiciaryRepository.deactivateJudiciaryFromCourtSchedules(oldJudiciaryId, distinct, Instant.now());
+        }
+        return distinct;
     }
 
-    public void deleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
+    public List<String> deleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
         LOGGER.info("Deleting judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
 
         final JudiciaryAvailabilityRule entity = repository.findById(request.getRuleId()).orElse(null);
@@ -134,8 +159,25 @@ public class JudiciaryAvailabilityService {
             throw new IllegalArgumentException(RULE_NOT_FOUND);
         }
 
+        final String judiciaryId = entity.getJudiciaryId();
+        final LocalDate fromDate = entity.getFromDate();
+        final LocalDate toDate = entity.getToDate();
+
+        final List<String> affectedCourtScheduleIds = fromDate != null && toDate != null
+                ? new ArrayList<>(courtScheduleJudiciaryRepository
+                        .findCourtScheduleIdsByJudiciaryAndDateRange(judiciaryId, fromDate, toDate))
+                : new ArrayList<>();
+
         repository.remove(entity);
         LOGGER.info("Deleted judiciary availability rule with id: {}", Encode.forJava(request.getRuleId()));
+
+        if (!affectedCourtScheduleIds.isEmpty()) {
+            LOGGER.info("Deactivating judiciary {} from {} court schedule(s) covered by the deleted rule",
+                    Encode.forJava(judiciaryId), affectedCourtScheduleIds.size());
+            courtScheduleJudiciaryRepository.deactivateJudiciaryFromCourtSchedules(
+                    judiciaryId, affectedCourtScheduleIds, Instant.now());
+        }
+        return affectedCourtScheduleIds;
     }
 
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
