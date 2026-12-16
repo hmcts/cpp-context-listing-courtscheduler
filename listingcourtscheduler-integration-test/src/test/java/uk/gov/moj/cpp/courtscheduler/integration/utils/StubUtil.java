@@ -109,6 +109,24 @@ public class StubUtil {
                         .withBody(getPayload("stub-data/usersgroups.get-groups-by-user.json"))));
     }
 
+    /**
+     * LPT-2770 Part A: a user whose only group is {@code groupName} and who has no permissions -
+     * e.g. "System Users", the name real users-groups gives the system group, which only the bulk
+     * reservation rule accepts.
+     */
+    public static void setupUserWithOnlyGroup(final String userId, final String groupName) {
+        CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(USERS_PERMISSIONS_PATH))
+                .withHeader("CJSCPPUID", WireMock.equalTo(userId))
+                .atPriority(1)
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("ID", userId)
+                        .withHeader("CPPID", randomUUID().toString())
+                        .withHeader(HttpHeaders.CONTENT_TYPE, USER_PERMISSIONS_MEDIA_TYPE)
+                        .withBody("{\"groups\":[{\"groupId\":\"g-lpt-2770\",\"groupName\":\"" + groupName
+                                + "\",\"prosecutingAuthority\":null}],\"switchableRoles\":[],\"permissions\":[]}")));
+    }
+
     public static StubMapping stubGetReferenceDataRotaBusinessTypes(final String responsePath) {
         return CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(QUERY_RELATIVE_URL_BUSINESS_TYPE))
                 .withQueryParam("jurisdiction", WireMock.equalTo("ALL"))

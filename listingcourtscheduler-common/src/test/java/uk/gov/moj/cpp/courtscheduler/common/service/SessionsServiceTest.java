@@ -4381,4 +4381,76 @@ class SessionsServiceTest {
                 .id(randomUUID().toString())
                 .defaultStartTime(defaultStartTime);
     }
+
+    // -----------------------------------------------------------------------
+    // LPT-2770 Part A: bookableCount, the bulk reservation's capacity count
+    // -----------------------------------------------------------------------
+
+    @Test
+    void bookableCountOfASlotBasedSessionIsItsMaxSlotsLessEveryAllocatedRow() {
+        final CourtSchedule session = slotBasedSessionForBulk(40);
+        when(allocatedListingService.getAllocatedListingsByCourtScheduleId(List.of(session.getCourtScheduleId())))
+                .thenReturn(Map.of(session.getCourtScheduleId(), 25));
+
+        assertEquals(15, sessionsService.bookableCount(session, null));
+    }
+
+    @Test
+    void bookableCountOfAnOverfullSlotBasedSessionIsZero() {
+        final CourtSchedule session = slotBasedSessionForBulk(40);
+        when(allocatedListingService.getAllocatedListingsByCourtScheduleId(List.of(session.getCourtScheduleId())))
+                .thenReturn(Map.of(session.getCourtScheduleId(), 45));
+
+        assertEquals(0, sessionsService.bookableCount(session, 60));
+    }
+
+    @Test
+    void bookableCountOfAnEmptySlotBasedSessionIsItsMaxSlots() {
+        final CourtSchedule session = slotBasedSessionForBulk(40);
+        when(allocatedListingService.getAllocatedListingsByCourtScheduleId(List.of(session.getCourtScheduleId())))
+                .thenReturn(Map.of());
+
+        assertEquals(40, sessionsService.bookableCount(session, null));
+    }
+
+    @Test
+    void bookableCountOfADurationBasedSessionIsTheFreeMinutesOverTheDurationRoundedDown() {
+        final String courtScheduleId = randomUUID().toString();
+        final CourtSchedule session = durationBasedSession(courtScheduleId, 360);
+        session.setSupportAdSplit(false);
+        when(allocatedListingService.getAllocatedListingEachBookedByCourtScheduleId(courtScheduleId))
+                .thenReturn(List.of(booked(courtScheduleId, 60), booked(courtScheduleId, 40)));
+
+        assertEquals(4, sessionsService.bookableCount(session, 60));
+    }
+
+    @Test
+    void bookableCountRefusesAnAmPmSplitDurationBasedSession() {
+        final CourtSchedule session = durationBasedSession(randomUUID().toString(), 360);
+        session.setSupportAdSplit(true);
+
+        assertThrows(IllegalStateException.class, () -> sessionsService.bookableCount(session, 60));
+        verify(allocatedListingService, never()).getAllocatedListingEachBookedByCourtScheduleId(anyString());
+    }
+
+    // LPT-2770 Part A: in int these two sum to -2, so 360 - (-2) = 362 free minutes, i.e. 6 spurious slots
+    @Test
+    void bookableCountIsZeroWhenTheHeldMinutesSumPastIntegerMaxValue() {
+        final String courtScheduleId = randomUUID().toString();
+        final CourtSchedule session = durationBasedSession(courtScheduleId, 360);
+        session.setSupportAdSplit(false);
+        when(allocatedListingService.getAllocatedListingEachBookedByCourtScheduleId(courtScheduleId))
+                .thenReturn(List.of(booked(courtScheduleId, Integer.MAX_VALUE), booked(courtScheduleId, Integer.MAX_VALUE)));
+
+        assertEquals(0, sessionsService.bookableCount(session, 60));
+    }
+
+    private static CourtSchedule slotBasedSessionForBulk(final int maxSlots) {
+        final CourtSchedule entity = new CourtSchedule();
+        entity.setCourtScheduleId(randomUUID().toString());
+        entity.setSlotBased(true);
+        entity.setMaxSlots(maxSlots);
+        entity.setIsOverbookingAllowed(false);
+        return entity;
+    }
 }

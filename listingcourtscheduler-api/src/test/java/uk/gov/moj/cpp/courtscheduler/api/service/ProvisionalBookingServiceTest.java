@@ -4,6 +4,7 @@ import static java.util.UUID.randomUUID;
 import static java.util.stream.Collectors.toMap;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.notNullValue;
+import static org.hamcrest.CoreMatchers.sameInstance;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,6 +18,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateUnconfirmedBookingsBulk;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingSlots;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
 import uk.gov.moj.cpp.courtscheduler.exception.NoCapacityException;
@@ -712,5 +714,17 @@ class ProvisionalBookingServiceTest {
         provisionalBookingKey.setCourtSchedule(courtSchedule);
         provisionalBooking.setProvisionalBookingKey(provisionalBookingKey);
         return provisionalBooking;
+    }
+
+    // LPT-2770 Part A
+    @Test
+    void bulkBookingDelegatesToTheReservationServiceAndReturnsItsOutcomeUnchanged() {
+        final CourtschedulerCreateUnconfirmedBookingsBulk request = new CourtschedulerCreateUnconfirmedBookingsBulk()
+                .requestId("request-1").courtScheduleId("cs-1").hearingStartTime("2026-12-22T10:00:00.000Z").numberOfSlots(2);
+        final BulkReservationOutcome outcome = BulkReservationOutcome.granted(List.of("id-1", "id-2"));
+        when(reservationService.reserveBulk(request)).thenReturn(outcome);
+
+        assertThat(provisionalBookingService.bookUnconfirmedBookingsInBulk(request), sameInstance(outcome));
+        verify(reservationService, times(1)).reserveBulk(request);
     }
 }

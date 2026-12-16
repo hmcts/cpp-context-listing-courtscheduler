@@ -4,6 +4,7 @@ import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
 import uk.gov.moj.cpp.courtscheduler.common.service.SessionsService;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateUnconfirmedBookingsBulk;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Result;
 import uk.gov.moj.cpp.courtscheduler.exception.ConfirmedBookingExistsException;
@@ -12,8 +13,10 @@ import uk.gov.moj.cpp.courtscheduler.exception.NoSessionAvailableException;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.BookingState;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.BookingLog;
+import uk.gov.moj.cpp.courtscheduler.persist.entity.BulkReservationRequest;
 import uk.gov.moj.cpp.courtscheduler.repository.AllocatedListingRepository;
 import uk.gov.moj.cpp.courtscheduler.repository.BookingLogRepository;
+import uk.gov.moj.cpp.courtscheduler.repository.BulkReservationRequestRepository;
 import uk.gov.moj.cpp.courtscheduler.repository.CourtScheduleRepository;
 import uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils;
 
@@ -25,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -92,6 +96,10 @@ public class ReservationService {
     private static final String ERROR_MESSAGE = "errorMessage";
     private static final String JURISDICTION_CROWN = "CROWN";
     private static final int MINUTES_IN_DAY = 360;
+    // LPT-2770 Part A: a bulk request's claim row is touched exactly once by the grant or the release.
+    private static final int ONE_ROW = 1;
+    // LPT-2770 Part A: prefix of the bulk path's failure messages.
+    private static final String BULK_REQUEST = "Bulk request ";
 
     @Inject
     private CourtScheduleRepository courtScheduleRepository;
@@ -104,6 +112,10 @@ public class ReservationService {
 
     @Inject
     private BookingLogRepository bookingLogRepository;
+
+    // LPT-2770 Part A: the idempotency record of POST /unconfirmedBookings/bulk.
+    @Inject
+    private BulkReservationRequestRepository bulkReservationRequestRepository;
 
     /**
      * Reserves {@code requestedSlots} and returns the booking id they are held under (LPT-2592).
@@ -463,5 +475,173 @@ public class ReservationService {
         // time of day. ZoneOffset.UTC keeps this deterministic regardless of the JVM's default zone.
         slot.setExpiresAt(LocalDate.now(ZoneOffset.UTC));
         return slot;
+    }
+
+    /**
+     * LPT-2770 Part A: holds up to {@code numberOfSlots} slots on one session for
+     * POST /unconfirmedBookings/bulk, one fresh booking id per slot, and records the request so a
+     * replay answers the same ids.
+     *
+     * <p>Joins the transaction opened by {@code ProvisionalBookingService} (class-level
+     * {@code @Transactional}). Refusals are RETURNED, never thrown: an exception crossing a joined
+     * {@code @Transactional} proxy marks the transaction rollback-only, and the commit would then
+     * fail with a 500. Only an unexpected failure throws, and that rolls everything back.
+     *
+     * <p>Steps: claim the request id (a duplicate is a replay or a reuse); lock the session row;
+     * refuse what cannot be booked; count what is free after the lock; write every hold in one
+     * {@code saveBookedSlots} call, exactly as {@link #reserveAll} does; log RESERVED per id; store
+     * the ids on the claim. Each hold is the same row a single reserve writes (see
+     * {@link #bulkHold}), so status, re-hold, release and confirm work on it unchanged.
+     */
+    @Transactional
+    public BulkReservationOutcome reserveBulk(final CourtschedulerCreateUnconfirmedBookingsBulk request) {
+        final String requestId = request.getRequestId();
+        final String fingerprint = fingerprintOf(request);
+
+        if (bulkReservationRequestRepository.claim(requestId, request.getCourtScheduleId(), fingerprint) == 0) {
+            final BulkReservationRequest stored = bulkReservationRequestRepository.findById(requestId)
+                    .orElseThrow(() -> new IllegalStateException("No record for bulk request " + requestId));
+            final boolean sameBody = fingerprint.equals(stored.getRequestFingerprint());
+            if (sameBody && stored.bookingIdList().isEmpty()) {
+                // A committed claim always carries its ids; an empty list here is a defect, not a 200 with no ids.
+                throw new IllegalStateException(BULK_REQUEST + requestId + " is recorded without booking ids");
+            }
+            final BulkReservationOutcome outcome = sameBody
+                    ? BulkReservationOutcome.replayed(stored.bookingIdList())
+                    : BulkReservationOutcome.refused(BulkReservationOutcome.Status.REQUEST_ID_REUSED, null);
+            logBulkOutcome(request, outcome);
+            return outcome;
+        }
+
+        final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> locked =
+                courtScheduleRepository.findByIdForUpdate(request.getCourtScheduleId());
+        final Optional<BulkReservationOutcome> refusal = bulkRefusalFor(locked, request);
+        if (refusal.isPresent()) {
+            releaseBulkClaim(requestId);
+            logBulkOutcome(request, refusal.get());
+            return refusal.get();
+        }
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = locked.get();
+
+        final int wanted = request.getNumberOfSlots();
+        final int granted = Boolean.TRUE.equals(session.isOverbookingAllowed())
+                ? wanted
+                : Math.min(wanted, sessionsService.bookableCount(session, request.getDuration()));
+        if (granted <= 0) {
+            releaseBulkClaim(requestId);
+            final BulkReservationOutcome full = BulkReservationOutcome.refused(BulkReservationOutcome.Status.SESSION_FULL, null);
+            logBulkOutcome(request, full);
+            return full;
+        }
+
+        final List<AllocatedSlot> holds = new ArrayList<>(granted);
+        for (int i = 0; i < granted; i++) {
+            holds.add(bulkHold(session, request));
+        }
+        final List<String> bookingIds = holds.stream().map(AllocatedSlot::getBookingId).toList();
+        final Result result = courtScheduleRepository.saveBookedSlots(holds, false, false, false);
+        final List<AllocatedListing> rows = allocatedListingRepository.findUnconfirmedByBookingIds(bookingIds);
+        if (!Boolean.TRUE.equals(result.getSuccess()) || rows.size() != granted) {
+            throw new IllegalStateException(BULK_REQUEST + requestId + " wrote " + rows.size() + " of " + granted
+                    + " holds: " + result.getMsg());
+        }
+        bookingLogRepository.record(BookingState.RESERVED, rows);
+        final int grantRows = bulkReservationRequestRepository.recordGrant(requestId, String.join(",", bookingIds));
+        if (grantRows != ONE_ROW) {
+            throw new IllegalStateException(BULK_REQUEST + requestId + ": grant updated " + grantRows + " rows, expected 1");
+        }
+        final BulkReservationOutcome outcome = BulkReservationOutcome.granted(bookingIds);
+        logBulkOutcome(request, outcome);
+        return outcome;
+    }
+
+    /**
+     * LPT-2770 Part A: why this session cannot take the bulk request, checked after the lock and
+     * before anything is counted or written. Missing or inactive: SESSION_NOT_AVAILABLE.
+     * Duration-based with the AM/PM split: SESSION_NOT_SUPPORTED (its per-bucket charge is not
+     * modelled). Then the session-dependent 400s: duration on a duration-based session, a CROWN
+     * multi-day duration, and a start time whose UTC date is not the session's date.
+     */
+    private static Optional<BulkReservationOutcome> bulkRefusalFor(
+            final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> locked,
+            final CourtschedulerCreateUnconfirmedBookingsBulk request) {
+        if (locked.isEmpty() || !Boolean.TRUE.equals(locked.get().isActive())) {
+            return Optional.of(BulkReservationOutcome.refused(BulkReservationOutcome.Status.SESSION_NOT_AVAILABLE, null));
+        }
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = locked.get();
+        final String sessionId = session.getCourtScheduleId();
+        if (!session.isSlotBased()) {
+            if (Boolean.TRUE.equals(session.isSupportAdSplit())) {
+                return Optional.of(BulkReservationOutcome.refused(BulkReservationOutcome.Status.SESSION_NOT_SUPPORTED, null));
+            }
+            final Integer duration = request.getDuration();
+            if (duration == null || duration <= 0) {
+                return Optional.of(invalidBulk(
+                        "duration is required and must be greater than zero for duration-based session " + sessionId));
+            }
+            if (JURISDICTION_CROWN.equalsIgnoreCase(session.getJurisdiction()) && duration > MINUTES_IN_DAY) {
+                return Optional.of(invalidBulk("duration over " + MINUTES_IN_DAY
+                        + " minutes (a multi-day booking) is not supported for bulk reservation on session " + sessionId));
+            }
+        }
+        final LocalDate startDate = DateUtils.toOffsetDateTime(request.getHearingStartTime())
+                .withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
+        if (!Objects.equals(startDate, session.getSessionDate())) {
+            return Optional.of(invalidBulk("hearingStartTime " + request.getHearingStartTime()
+                    + " is not on the date of session " + sessionId + " (" + session.getSessionDate() + ")"));
+        }
+        return Optional.empty();
+    }
+
+    private static BulkReservationOutcome invalidBulk(final String detail) {
+        return BulkReservationOutcome.refused(BulkReservationOutcome.Status.INVALID, detail);
+    }
+
+    /** LPT-2770 Part A: exactly one row, or the whole transaction fails; a refusal never leaves a claim behind. */
+    private void releaseBulkClaim(final String requestId) {
+        final int deleted = bulkReservationRequestRepository.releaseClaim(requestId);
+        if (deleted != ONE_ROW) {
+            throw new IllegalStateException(BULK_REQUEST + requestId + ": claim release deleted " + deleted + " rows, expected 1");
+        }
+    }
+
+    /**
+     * LPT-2770 Part A: one hold, built with exactly the fields {@link #toReservedSlot} sets (a
+     * copy, so the single path stays untouched), from the locked session and a fresh booking id.
+     */
+    private static AllocatedSlot bulkHold(final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session,
+                                          final CourtschedulerCreateUnconfirmedBookingsBulk request) {
+        final Integer duration = request.getDuration();
+        final AllocatedSlot slot = new AllocatedSlot();
+        slot.setCourtScheduleId(session.getCourtScheduleId());
+        slot.setBookingId(UUID.randomUUID().toString());
+        slot.setOuCode(session.getOuCode());
+        slot.setSessionDate(session.getSessionDate().toString());
+        slot.setDuration(duration == null ? 0 : duration);
+        slot.setHearingStartTime(request.getHearingStartTime());
+        slot.setSlotBased(session.isSlotBased());
+        slot.setSource(SOURCE_RESERVE_UNCONFIRMED_SLOT);
+        slot.setExpiresAt(LocalDate.now(ZoneOffset.UTC));
+        return slot;
+    }
+
+    /**
+     * LPT-2770 Part A: what "the same body" means for a replay. The start time is compared as an
+     * instant, so {@code ...T10:00:00.000Z} and {@code ...T10:00Z} match; an absent duration is
+     * "null", so it never equals 0.
+     */
+    /* default */ static String fingerprintOf(final CourtschedulerCreateUnconfirmedBookingsBulk request) {
+        return String.join("|",
+                request.getCourtScheduleId(),
+                DateUtils.toOffsetDateTime(request.getHearingStartTime()).toInstant().toString(),
+                String.valueOf(request.getDuration()),
+                String.valueOf(request.getNumberOfSlots()));
+    }
+
+    private static void logBulkOutcome(final CourtschedulerCreateUnconfirmedBookingsBulk request,
+                                       final BulkReservationOutcome outcome) {
+        LOGGER.info("LPT-2770 bulk reservation requestId={} courtScheduleId={} requested={} granted={} outcome={}",
+                Encode.forJava(request.getRequestId()), Encode.forJava(request.getCourtScheduleId()),
+                request.getNumberOfSlots(), outcome.bookingIds().size(), outcome.status());
     }
 }
