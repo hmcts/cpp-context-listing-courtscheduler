@@ -16,13 +16,17 @@ import static uk.gov.moj.cpp.courtscheduler.integration.utils.RestPoller.poll;
 
 import uk.gov.moj.cpp.courtscheduler.integration.utils.RequestParams;
 import uk.gov.moj.cpp.courtscheduler.integration.utils.ResponseData;
+import uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil;
 import uk.gov.moj.cpp.courtscheduler.domain.AvailabilityDayOfWeek;
 import uk.gov.moj.cpp.courtscheduler.domain.SessionType;
+import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciary;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciaryKey;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -65,6 +69,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
     private static final String VALIDATION_ERROR = "validationError";
     private static final String VALIDATION_RESULT = "validationResult";
     private static final String WITH_JUDICIARY = "withJudiciary";
+    private static final String MONDAY = "Monday";
 
 
     private static final String AVAILABILITY_RULES_ADD = "/judiciaries/availability-rules/add";
@@ -1118,7 +1123,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .filter(r -> ruleId.equals(r.getString("id")))
                 .findFirst()
                 .orElseThrow();
-        assertThat(seededRule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains("Monday"));
+        assertThat(seededRule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY));
     }
 
     @Test
@@ -1403,7 +1408,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         assertThat(rule.getString(COURT_HOUSE_ID), is(courtHouseId));
         assertThat(rule.getString(START_DATE), is(startDate.format(DATE_FORMATTER)));
         assertThat(rule.getString(END_DATE), is(endDate.format(DATE_FORMATTER)));
-        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains("Monday", "Tuesday"));
+        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY, "Tuesday"));
     }
 
     @Test
@@ -1740,6 +1745,229 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         assertThat(response.getStatus(), is(422));
         final String responseString = response.readEntity(String.class);
         assertTrue(responseString.contains("not found") || responseString.contains(VALIDATION_ERROR));
+    }
+
+    // ----- Tests based on sample curl requests -----
+
+    @Test
+    void shouldUpdateJudiciaryAvailabilityRuleWithSampleRequestFormat() throws Exception {
+        final String ruleId = randomUUID().toString();
+        final String judiciaryId = randomUUID().toString();
+        final String courtHouseId = randomUUID().toString();
+
+        databaseSeeder.insertJudiciaryAvailabilityRule(
+                ruleId, judiciaryId, courtHouseId,
+                new ArrayList<>(),
+                futureDate(1), futureDate(30),
+                List.of(AvailabilityDayOfWeek.MONDAY));
+
+        // Body format matches the real curl sample: sessionType + unavailabilities:[]
+        final String updatePayload = Json.createObjectBuilder()
+                .add(RULE_ID, ruleId)
+                .add(JUDICIARY_ID, judiciaryId)
+                .add(COURT_HOUSE_ID, courtHouseId)
+                .add(REPEAT_DAYS, Json.createArrayBuilder().add(MONDAY).build())
+                .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
+                .add(END_DATE, futureDate(3).format(DATE_FORMATTER))
+                .add(SESSION_TYPE, "AD")
+                .add(UNAVAILABILITIES, Json.createArrayBuilder().build())
+                .build()
+                .toString();
+
+        final Response updateResponse = postCommand(AVAILABILITY_RULES_UPDATE, RESPONSE_TYPE, SYSTEM_USER_ID, updatePayload);
+        assertThat(updateResponse.getStatus(), is(OK.getStatusCode()));
+    }
+
+    @Test
+    void shouldDeleteJudiciaryAvailabilityRuleWithRuleIdOnlyBody() throws Exception {
+        final String ruleId = randomUUID().toString();
+        final String judiciaryId = randomUUID().toString();
+        final String courtHouseId = randomUUID().toString();
+
+        databaseSeeder.insertJudiciaryAvailabilityRule(
+                ruleId, judiciaryId, courtHouseId,
+                new ArrayList<>(),
+                futureDate(1), futureDate(30),
+                List.of(AvailabilityDayOfWeek.MONDAY));
+
+        // Real curl sends ONLY ruleId — no judiciaryId
+        final String deletePayload = Json.createObjectBuilder()
+                .add(RULE_ID, ruleId)
+                .build()
+                .toString();
+
+        final Response deleteResponse = postCommand(AVAILABILITY_RULES_DELETE, RESPONSE_TYPE, SYSTEM_USER_ID, deletePayload);
+        assertThat(deleteResponse.getStatus(), is(OK.getStatusCode()));
+    }
+
+    @Test
+    void shouldDeactivateJudiciaryFromCourtScheduleWhenRuleDatesShrinkOnUpdate() throws Exception {
+        StubUtil.stubChangeJudiciaryForHearingsCommand();
+
+        final String ruleId = randomUUID().toString();
+        final String judiciaryId = randomUUID().toString();
+        final String courtHouseId = randomUUID().toString();
+        final String courtScheduleId = randomUUID().toString();
+        final String hearingId = randomUUID().toString();
+
+        // Court schedule date at today+30 — within the original wide rule window
+        final LocalDate sessionDate = futureDate(30);
+        final CourtSchedule cs = buildCourtSchedule(courtScheduleId, sessionDate);
+        databaseSeeder.insertCourtSchedule(cs);
+        databaseSeeder.saveJudiciarySchedule(buildCourtScheduleJudiciary(courtScheduleId, judiciaryId));
+        databaseSeeder.insertAllocatedListing(buildAllocatedListing(cs, hearingId));
+
+        // Rule covers today+1 to today+60 — wide window encompassing session at today+30
+        databaseSeeder.insertJudiciaryAvailabilityRule(
+                ruleId, judiciaryId, courtHouseId,
+                new ArrayList<>(),
+                futureDate(1), futureDate(60),
+                List.of(AvailabilityDayOfWeek.MONDAY, AvailabilityDayOfWeek.TUESDAY,
+                        AvailabilityDayOfWeek.WEDNESDAY, AvailabilityDayOfWeek.THURSDAY,
+                        AvailabilityDayOfWeek.FRIDAY));
+
+        assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Judge should be active on court schedule before rule update");
+
+        // Shrink end date to today+15 — court schedule at today+30 is now outside the window
+        final String updatePayload = Json.createObjectBuilder()
+                .add(RULE_ID, ruleId)
+                .add(JUDICIARY_ID, judiciaryId)
+                .add(COURT_HOUSE_ID, courtHouseId)
+                .add(REPEAT_DAYS, Json.createArrayBuilder()
+                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
+                .add(END_DATE, futureDate(15).format(DATE_FORMATTER))
+                .add(SESSION_TYPE, "AD")
+                .add(UNAVAILABILITIES, Json.createArrayBuilder().build())
+                .build()
+                .toString();
+
+        final Response updateResponse = postCommand(AVAILABILITY_RULES_UPDATE, RESPONSE_TYPE, SYSTEM_USER_ID, updatePayload);
+        assertThat(updateResponse.getStatus(), is(OK.getStatusCode()));
+
+        // Deactivation is synchronous — committed before HTTP 200 is returned
+        assertFalse(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Judge should be deactivated from court schedule after rule dates shrink");
+        assertThat("Listing sync command should be sent for the hearing on the deactivated session",
+                StubUtil.countChangeJudiciaryForHearingsRequestsContaining(hearingId), greaterThan(0));
+    }
+
+    @Test
+    void shouldDeactivateJudiciaryFromCourtScheduleWhenRuleDeleted() throws Exception {
+        StubUtil.stubChangeJudiciaryForHearingsCommand();
+
+        final String ruleId = randomUUID().toString();
+        final String judiciaryId = randomUUID().toString();
+        final String courtHouseId = randomUUID().toString();
+        final String courtScheduleId = randomUUID().toString();
+        final String hearingId = randomUUID().toString();
+
+        final LocalDate sessionDate = futureDate(14);
+        final CourtSchedule cs = buildCourtSchedule(courtScheduleId, sessionDate);
+        databaseSeeder.insertCourtSchedule(cs);
+        databaseSeeder.saveJudiciarySchedule(buildCourtScheduleJudiciary(courtScheduleId, judiciaryId));
+        databaseSeeder.insertAllocatedListing(buildAllocatedListing(cs, hearingId));
+
+        databaseSeeder.insertJudiciaryAvailabilityRule(
+                ruleId, judiciaryId, courtHouseId,
+                new ArrayList<>(),
+                futureDate(1), futureDate(30),
+                List.of(AvailabilityDayOfWeek.MONDAY, AvailabilityDayOfWeek.TUESDAY,
+                        AvailabilityDayOfWeek.WEDNESDAY, AvailabilityDayOfWeek.THURSDAY,
+                        AvailabilityDayOfWeek.FRIDAY));
+
+        assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Judge should be active on court schedule before rule deletion");
+
+        // Delete with only ruleId — matches the real curl sample
+        final String deletePayload = Json.createObjectBuilder()
+                .add(RULE_ID, ruleId)
+                .build()
+                .toString();
+
+        final Response deleteResponse = postCommand(AVAILABILITY_RULES_DELETE, RESPONSE_TYPE, SYSTEM_USER_ID, deletePayload);
+        assertThat(deleteResponse.getStatus(), is(OK.getStatusCode()));
+
+        assertFalse(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Judge should be deactivated from court schedule after rule deletion");
+        assertThat("Listing sync command should be sent for the hearing on the deactivated session",
+                StubUtil.countChangeJudiciaryForHearingsRequestsContaining(hearingId), greaterThan(0));
+    }
+
+    private AllocatedListing buildAllocatedListing(final CourtSchedule cs, final String hearingId) {
+        final AllocatedListing al = RANDOM.nextObject(AllocatedListing.class);
+        al.setId(randomUUID().toString());
+        al.setCourtScheduleId(cs.getCourtScheduleId());
+        al.setOucode(cs.getOuCode());
+        al.setCourtRoomId(cs.getCourtRoomNumber());
+        al.setHearingStartTime(cs.getSessionDate().atTime(10, 0).toInstant(ZoneOffset.UTC));
+        al.setDuration(60);
+        al.setHearingId(hearingId);
+        al.setBookingId(randomUUID().toString());
+        al.setSource("LISTING");
+        return al;
+    }
+
+    private boolean isJudiciaryActiveOnCourtSchedule(final String judiciaryId, final String courtScheduleId) {
+        return databaseReader.courtScheduleJudiciaries().stream()
+                .anyMatch(csj -> judiciaryId.equals(csj.getId().getJudiciaryId())
+                        && courtScheduleId.equals(csj.getId().getCourtScheduleId()));
+    }
+
+    private CourtSchedule buildCourtSchedule(final String courtScheduleId, final LocalDate sessionDate) {
+        final Instant sessionStart = sessionDate.atTime(10, 0).toInstant(ZoneOffset.UTC);
+        final Instant sessionEnd = sessionDate.atTime(17, 0).toInstant(ZoneOffset.UTC);
+        final CourtSchedule cs = new CourtSchedule();
+        cs.setCourtScheduleId(courtScheduleId);
+        cs.setListingProfileId(randomUUID().toString());
+        cs.setOuCode("STE-OU");
+        cs.setCourtRoomId(randomUUID().toString());
+        cs.setCourtRoomNumber(1);
+        cs.setCourtHouseId(randomUUID().toString());
+        cs.setCourtHouseName("Test Court");
+        cs.setCourtRoomName("Room 1");
+        cs.setOperationalUnit("STE-OU");
+        cs.setBusinessType("CR");
+        cs.setPanel("Adult");
+        cs.setCourtSession("AM");
+        cs.setActive(true);
+        cs.setSlotBased(false);
+        cs.setSessionDate(sessionDate);
+        cs.setMaxSlots(5);
+        cs.setMaxDuration(300);
+        cs.setAvailableSlots(5);
+        cs.setAvailableDuration(300);
+        cs.setSupportAdSplit(false);
+        cs.setMaxAdMorningDuration(0);
+        cs.setMaxAdAfternoonDuration(0);
+        cs.setSessionStartTime(sessionStart);
+        cs.setSessionEndTime(sessionEnd);
+        cs.setNationalBreakTime(sessionStart);
+        cs.setIsOverbookingAllowed(false);
+        cs.setIsDraft(false);
+        cs.setJurisdiction("MAGISTRATES");
+        return cs;
+    }
+
+    private CourtScheduleJudiciary buildCourtScheduleJudiciary(final String courtScheduleId, final String judiciaryId) {
+        final CourtScheduleJudiciary csj = new CourtScheduleJudiciary();
+        final CourtScheduleJudiciaryKey key = new CourtScheduleJudiciaryKey();
+        key.setCourtScheduleId(courtScheduleId);
+        key.setJudiciaryId(judiciaryId);
+        csj.setId(key);
+        csj.setCourtListingProfileId("CS" + randomUUID().toString().substring(0, 8));
+        csj.setRotaJudiciaryId("ROTA" + randomUUID().toString().substring(0, 8));
+        csj.setTitle("Mr");
+        csj.setForenames("Test");
+        csj.setSurname("Judge");
+        csj.setEmail("test.judge@test.com");
+        csj.setJudiciaryType("MAGISTRATE");
+        csj.setBenchChairman(false);
+        csj.setDeputy(false);
+        csj.setPosition("1");
+        csj.setActive(true);
+        return csj;
     }
 
 }

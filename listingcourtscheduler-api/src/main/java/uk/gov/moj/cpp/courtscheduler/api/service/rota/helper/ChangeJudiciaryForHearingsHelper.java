@@ -21,8 +21,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Helper class for building {@code listing.command.change-judiciary-for-hearings} payloads
- * for the listing context, from the court schedules whose judiciaries changed during rota
- * file processing.
+ * for the listing context, from the court schedules whose judiciaries changed — whether during
+ * rota file processing or as a result of a judiciary availability-rule update or deletion.
  *
  * <p>Listing holds one judiciary per hearing, while a hearing may be allocated to several
  * sessions (court schedules). A hearing is therefore only sent to listing when every one of

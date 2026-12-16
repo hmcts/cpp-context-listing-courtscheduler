@@ -16,6 +16,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import uk.gov.moj.cpp.courtscheduler.api.service.JudiciaryAvailabilityService;
 import uk.gov.moj.cpp.courtscheduler.api.service.SearchAvailableJudiciariesService;
+import uk.gov.moj.cpp.courtscheduler.api.service.rota.helper.ChangeJudiciaryForHearingsHelper;
 import uk.gov.moj.cpp.courtscheduler.api.validator.JudiciaryAvailabilityRuleApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.UnprocessableEntityException;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.FindJudiciaryAvailabilityRequest;
@@ -54,15 +55,18 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     private final SearchAvailableJudiciariesService searchAvailableJudiciariesService;
     private final JudiciaryAvailabilityRuleApiValidator validator;
     private final ObjectMapper objectMapper;
+    private final ChangeJudiciaryForHearingsHelper changeJudiciaryForHearingsHelper;
 
     public JudiciaryAvailabilityApi(final JudiciaryAvailabilityService judiciaryAvailabilityService,
                                     final SearchAvailableJudiciariesService searchAvailableJudiciariesService,
                                     final JudiciaryAvailabilityRuleApiValidator validator,
-                                    final ObjectMapper objectMapper) {
+                                    final ObjectMapper objectMapper,
+                                    final ChangeJudiciaryForHearingsHelper changeJudiciaryForHearingsHelper) {
         this.judiciaryAvailabilityService = judiciaryAvailabilityService;
         this.searchAvailableJudiciariesService = searchAvailableJudiciariesService;
         this.validator = validator;
         this.objectMapper = objectMapper;
+        this.changeJudiciaryForHearingsHelper = changeJudiciaryForHearingsHelper;
     }
 
     // ----- POST /judiciaries/availability-rules/add -----
@@ -85,7 +89,8 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
         if (!errors.isEmpty()) {
             throw new UnprocessableEntityException(errors);
         }
-        judiciaryAvailabilityService.updateJudiciaryAvailabilityRule(request);
+        final List<String> changedCourtScheduleIds = judiciaryAvailabilityService.updateJudiciaryAvailabilityRule(request);
+        syncJudiciaryWithListing(changedCourtScheduleIds);
         return ResponseEntity.ok().build();
     }
 
@@ -97,7 +102,8 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
         if (!errors.isEmpty()) {
             throw new UnprocessableEntityException(errors);
         }
-        judiciaryAvailabilityService.deleteJudiciaryAvailabilityRule(request);
+        final List<String> changedCourtScheduleIds = judiciaryAvailabilityService.deleteJudiciaryAvailabilityRule(request);
+        syncJudiciaryWithListing(changedCourtScheduleIds);
         return ResponseEntity.ok().build();
     }
 
@@ -123,6 +129,21 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
         LOG.info("courtscheduler.judiciary.delete.availability.rule.validate: {}", request);
         final JsonObject errors = validator.validateDeleteJudiciaryAvailabilityRuleForValidationEndpoint(request, judiciaryAvailabilityService);
         return validationResponse(errors);
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void syncJudiciaryWithListing(final List<String> changedCourtScheduleIds) {
+        if (changedCourtScheduleIds == null || changedCourtScheduleIds.isEmpty()) {
+            return;
+        }
+        try {
+            final List<JsonObject> payloads =
+                    changeJudiciaryForHearingsHelper.createChangeJudiciaryForHearingsPayloads(changedCourtScheduleIds);
+            changeJudiciaryForHearingsHelper.sendChangeJudiciaryForHearingsCommands(payloads);
+        } catch (final RuntimeException ex) {
+            LOG.error("Failed to sync judiciary with listing for {} changed court schedule(s): {}",
+                    changedCourtScheduleIds.size(), changedCourtScheduleIds, ex);
+        }
     }
 
     /**
