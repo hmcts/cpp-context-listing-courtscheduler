@@ -68,6 +68,8 @@ class CreateUnconfirmedBookingsBulkApiTest {
             "hearingStartTime":"2026-12-22T10:00:00.000Z","duration":20,"numberOfSlots":2}""";
     private static final String ERROR = "$.error";
     private static final String BOOKING_IDS = "$.bookingIds";
+    // LPT-2770: shared path of the first booking id
+    private static final String FIRST_BOOKING_ID = BOOKING_IDS + "[0]";
     private static final String OVER_100 = "x".repeat(101);
     private static final String REQUEST_ID_FIELD = "\"requestId\":\"r-1\",";
     private static final String COURT_SCHEDULE_ID_FIELD = "\"courtScheduleId\":\"cs-1\",";
@@ -85,11 +87,11 @@ class CreateUnconfirmedBookingsBulkApiTest {
             body(REQUEST_ID_FIELD + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"numberOfSlots\":1.5"),
             body(REQUEST_ID_FIELD + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"duration\":1.5,\"numberOfSlots\":1"),
             body(REQUEST_ID_FIELD + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"duration\":\"x\",\"numberOfSlots\":1"),
-            body(COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"numberOfSlots\":1"),
-            body("\"requestId\":\"   \"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"numberOfSlots\":1"),
-            body("\"requestId\":\"" + OVER_100 + "\"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"numberOfSlots\":1"),
-            body(REQUEST_ID_FIELD + START_FIELD + "\"numberOfSlots\":1"),
-            body(REQUEST_ID_FIELD + COURT_SCHEDULE_ID_FIELD + "\"numberOfSlots\":1"));
+            body(COURT_SCHEDULE_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1),
+            body("\"requestId\":\"   \"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1),
+            body("\"requestId\":\"" + OVER_100 + "\"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1),
+            body(REQUEST_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1),
+            body(REQUEST_ID_FIELD + COURT_SCHEDULE_ID_FIELD + NUMBER_OF_SLOTS_1));
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProvisionalBookingService provisionalBookingService = mock(ProvisionalBookingService.class);
@@ -106,13 +108,13 @@ class CreateUnconfirmedBookingsBulkApiTest {
 
         send(mvc, VALID, BULK_RESPONSE_MT)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath(BOOKING_IDS + "[0]").value(ID_1))
+                .andExpect(jsonPath(FIRST_BOOKING_ID).value(ID_1))
                 .andExpect(jsonPath(BOOKING_IDS + "[1]").value(ID_2));
         verify(provisionalBookingService, times(1)).bookUnconfirmedBookingsInBulk(any());
 
         send(mvc, VALID, MediaType.APPLICATION_JSON_VALUE)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath(BOOKING_IDS + "[0]").value(ID_1));
+                .andExpect(jsonPath(FIRST_BOOKING_ID).value(ID_1));
     }
 
     // A1: replays are answered exactly like grants
@@ -122,7 +124,7 @@ class CreateUnconfirmedBookingsBulkApiTest {
 
         send(mvc, VALID, null)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath(BOOKING_IDS + "[0]").value(ID_2))
+                .andExpect(jsonPath(FIRST_BOOKING_ID).value(ID_2))
                 .andExpect(jsonPath(BOOKING_IDS + "[1]").value(ID_1));
     }
 
@@ -215,7 +217,7 @@ class CreateUnconfirmedBookingsBulkApiTest {
             send(mvc, VALID, accept)
                     .andExpect(status().isOk())
                     .andExpect(header().string("Content-Type", jsonContentType()))
-                    .andExpect(jsonPath(BOOKING_IDS + "[0]").value(ID_1))
+                    .andExpect(jsonPath(FIRST_BOOKING_ID).value(ID_1))
                     .andExpect(jsonPath("$._metadata").isMap())
                     .andExpect(jsonPath("$._metadata.name").value(nullValue()));
 
@@ -247,7 +249,7 @@ class CreateUnconfirmedBookingsBulkApiTest {
 
             send(bareMvc, VALID, null)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath(BOOKING_IDS + "[0]").value(ID_1));
+                    .andExpect(jsonPath(FIRST_BOOKING_ID).value(ID_1));
         }
 
         // A7
@@ -334,10 +336,10 @@ class CreateUnconfirmedBookingsBulkApiTest {
     }
 
     private void assertNulRefused(final MockMvc target) throws Exception {
-        send(target, body("\"requestId\":\"r\\u0000x\"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + "\"numberOfSlots\":1"), null)
+        send(target, body("\"requestId\":\"r\\u0000x\"," + COURT_SCHEDULE_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1), null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath(ERROR).value(containsString("NUL")));
-        send(target, body(REQUEST_ID_FIELD + "\"courtScheduleId\":\"cs\\u0000\"," + START_FIELD + "\"numberOfSlots\":1"), null)
+        send(target, body(REQUEST_ID_FIELD + "\"courtScheduleId\":\"cs\\u0000\"," + START_FIELD + NUMBER_OF_SLOTS_1), null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath(ERROR).value(containsString("NUL")));
         verify(provisionalBookingService, never()).bookUnconfirmedBookingsInBulk(any());

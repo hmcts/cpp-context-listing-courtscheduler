@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.courtscheduler.integration;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static java.util.stream.Collectors.toSet;
 import static jakarta.ws.rs.core.Response.Status.ACCEPTED;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import static jakarta.ws.rs.core.Response.Status.INTERNAL_SERVER_ERROR;
@@ -13,6 +14,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
@@ -32,6 +34,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import jakarta.ws.rs.core.Response;
 
@@ -61,6 +64,8 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     private static final String SESSION_NOT_AVAILABLE = "SESSION_NOT_AVAILABLE";
     private static final String UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final int UNPROCESSABLE = 422;
+    // LPT-2770: time-of-day suffix appended to a session date
+    private static final String START_10AM = "T10:00:00.000Z";
 
     // I1 (AC1, AC7 status, AC10)
     @Test
@@ -170,39 +175,42 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     // I6 (AC6): bulk against bulk on one session never exceeds max_slot
     @Test
     void twoConcurrentRequestsNeverHoldMoreThanTheSessionHas() throws Exception {
-        final ExecutorService threads = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 0; round < 5; round++) {
-                final CourtSchedule session = slotSession(40, false);
-                final List<List<String>> both = race(threads,
-                        () -> bulk(newRequestId(), session, 30), () -> bulk(newRequestId(), session, 30));
+        // LPT-2770: try-with-resources closes the pool; shutdownNow still interrupts a stuck call first
+        try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+            try {
+                for (int round = 0; round < 5; round++) {
+                    final CourtSchedule session = slotSession(40, false);
+                    final List<List<String>> both = race(threads,
+                            () -> bulk(newRequestId(), session, 30), () -> bulk(newRequestId(), session, 30));
 
-                assertThat(List.of(both.get(0).size(), both.get(1).size()), containsInAnyOrder(10, 30));
-                final Set<String> all = new HashSet<>(both.get(0));
-                all.addAll(both.get(1));
-                assertThat(all, hasSize(40));
-                assertThat(slotsLeft(session), is(0));
+                    assertThat(List.of(both.get(0).size(), both.get(1).size()), containsInAnyOrder(10, 30));
+                    final Set<String> all = Stream.concat(both.get(0).stream(), both.get(1).stream()).collect(toSet());
+                    assertThat(all, hasSize(40));
+                    assertThat(slotsLeft(session), is(0));
+                }
+            } finally {
+                threads.shutdownNow();
             }
-        } finally {
-            threads.shutdownNow();
         }
     }
 
     // I6b (AC4): a concurrent replay waits for the first call and answers its ids
     @Test
     void twoConcurrentCallsWithTheSameRequestIdHoldOnce() throws Exception {
-        final ExecutorService threads = Executors.newFixedThreadPool(2);
-        try {
-            final CourtSchedule session = slotSession(20, false);
-            final String requestId = newRequestId();
-            final List<List<String>> both = race(threads,
-                    () -> bulk(requestId, session, 5), () -> bulk(requestId, session, 5));
+        // LPT-2770: try-with-resources closes the pool; shutdownNow still interrupts a stuck call first
+        try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+            try {
+                final CourtSchedule session = slotSession(20, false);
+                final String requestId = newRequestId();
+                final List<List<String>> both = race(threads,
+                        () -> bulk(requestId, session, 5), () -> bulk(requestId, session, 5));
 
-            assertThat(both.get(0), hasSize(5));
-            assertThat(both.get(1), is(both.get(0)));
-            assertThat(slotsLeft(session), is(15));
-        } finally {
-            threads.shutdownNow();
+                assertThat(both.get(0), hasSize(5));
+                assertThat(both.get(1), is(both.get(0)));
+                assertThat(slotsLeft(session), is(15));
+            } finally {
+                threads.shutdownNow();
+            }
         }
     }
 
@@ -245,7 +253,7 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     void badRequestsHoldNothing_andUnknownOrInactiveSessionsAreNotAvailable() throws SQLException {
         final CourtSchedule session = slotSession(10, false);
         final String cs = "\"courtScheduleId\":\"" + session.getCourtScheduleId() + "\",";
-        final String start = "\"hearingStartTime\":\"" + session.getSessionDate() + "T10:00:00.000Z\",";
+        final String start = "\"hearingStartTime\":\"" + session.getSessionDate() + START_10AM + "\",";
         final String rid = "\"requestId\":\"" + newRequestId() + "\",";
         for (final String bad : List.of(
                 "{" + rid + cs + start.replace(",", "") + "}",
@@ -258,12 +266,12 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
                 "{" + rid + start + "\"numberOfSlots\":1}")) {
             final Response response = postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID, bad);
             assertThat(bad, response.getStatus(), is(BAD_REQUEST.getStatusCode()));
-            assertTrue(new JSONObject(response.readEntity(String.class)).has(ERROR));
+            assertTrue(jsonOf(response).has(ERROR));
         }
         assertThat(slotsLeft(session), is(10));
 
         final Response unknown = postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID,
-                body(newRequestId(), UUID.randomUUID().toString(), session.getSessionDate() + "T10:00:00.000Z", null, 1));
+                body(newRequestId(), UUID.randomUUID().toString(), session.getSessionDate() + START_10AM, null, 1));
         assertRefused(unknown, SESSION_NOT_AVAILABLE);
 
         deactivate(session);
@@ -279,13 +287,13 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
 
         final CourtSchedule durationBased = durationSession(false);
         final List<String> ids = granted(postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID, body(newRequestId(),
-                durationBased.getCourtScheduleId(), durationBased.getSessionDate() + "T10:00:00.000Z", 60, 10)));
+                durationBased.getCourtScheduleId(), durationBased.getSessionDate() + START_10AM, 60, 10)));
         assertThat(ids, hasSize(6));
         assertThat(databaseReader.minutesLeft(durationBased.getCourtScheduleId()), is(0));
 
         final CourtSchedule split = durationSession(true);
         final String requestId = newRequestId();
-        final String splitBody = body(requestId, split.getCourtScheduleId(), split.getSessionDate() + "T10:00:00.000Z", 60, 2);
+        final String splitBody = body(requestId, split.getCourtScheduleId(), split.getSessionDate() + START_10AM, 60, 2);
         assertRefused(postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID, splitBody), "SESSION_NOT_SUPPORTED");
         assertThat(rowsOn(split), is(0));
         assertRefused(postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID, splitBody), "SESSION_NOT_SUPPORTED");
@@ -295,25 +303,25 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     @Test
     void neverAnswers406_andTheBodiesHaveTheDocumentedShape() throws SQLException {
         final CourtSchedule session = slotSession(20, false);
-        final String bad = body(newRequestId(), session.getCourtScheduleId(), session.getSessionDate() + "T10:00:00.000Z", null, 0);
+        final String bad = body(newRequestId(), session.getCourtScheduleId(), session.getSessionDate() + START_10AM, null, 0);
         for (final String accept : new String[] {BULK_RESPONSE_MT, "application/json", null}) {
             final Response ok = send(bulkBody(newRequestId(), session, 2), accept);
             assertThat(ok.getStatus(), is(OK.getStatusCode()));
-            final JSONObject okBody = new JSONObject(ok.readEntity(String.class));
+            final JSONObject okBody = jsonOf(ok);
             assertTrue(okBody.has("_metadata"));
             final List<String> ids = idsOf(okBody);
-            assertThat(new HashSet<>(ids), hasSize(2));
+            assertThat(Set.copyOf(ids), hasSize(2));
             ids.forEach(id -> assertTrue(id.matches(UUID_PATTERN), id));
 
             final Response badRequest = send(bad, accept);
             assertThat(badRequest.getStatus(), is(not(NOT_ACCEPTABLE.getStatusCode())));
             assertThat(badRequest.getStatus(), is(BAD_REQUEST.getStatusCode()));
-            assertThat(new JSONObject(badRequest.readEntity(String.class)).keySet(), is(Set.of(ERROR)));
+            assertThat(jsonOf(badRequest).keySet(), is(Set.of(ERROR)));
 
             final Response refused = send(body(newRequestId(), UUID.randomUUID().toString(),
-                    session.getSessionDate() + "T10:00:00.000Z", null, 1), accept);
+                    session.getSessionDate() + START_10AM, null, 1), accept);
             assertThat(refused.getStatus(), is(UNPROCESSABLE));
-            final JSONObject refusedBody = new JSONObject(refused.readEntity(String.class));
+            final JSONObject refusedBody = jsonOf(refused);
             assertThat(refusedBody.keySet(), is(Set.of(ERROR)));
             assertThat(refusedBody.getString(ERROR), is(SESSION_NOT_AVAILABLE));
         }
@@ -351,6 +359,11 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
 
     // ------------------------------------------------------------------ helpers
 
+    /** LPT-2770: the response body as JSON. */
+    private static JSONObject jsonOf(final Response response) {
+        return new JSONObject(response.readEntity(String.class));
+    }
+
     /** Starts both calls together behind a latch and returns the granted ids of each. */
     private static List<List<String>> race(final ExecutorService threads, final java.util.function.Supplier<Response> first,
                                            final java.util.function.Supplier<Response> second) throws Exception {
@@ -375,7 +388,7 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     }
 
     private static String bulkBody(final String requestId, final CourtSchedule session, final int numberOfSlots) {
-        return body(requestId, session.getCourtScheduleId(), session.getSessionDate() + "T10:00:00.000Z", null, numberOfSlots);
+        return body(requestId, session.getCourtScheduleId(), session.getSessionDate() + START_10AM, null, numberOfSlots);
     }
 
     private static String body(final String requestId, final String courtScheduleId, final String start,
@@ -471,8 +484,11 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, parameter);
             try (ResultSet resultSet = statement.executeQuery()) {
-                assertTrue(resultSet.next());
-                return resultSet.getInt(1);
+                // LPT-2770: the row check sits in an if (PMD CheckResultSet)
+                if (resultSet.next()) {
+                    return resultSet.getInt(1);
+                }
+                return fail("no row for " + sql);
             }
         }
     }

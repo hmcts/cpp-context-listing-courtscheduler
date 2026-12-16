@@ -42,6 +42,8 @@ class BulkReservationRequestRepositoryTest extends AbstractRepositoryTest {
     private static final String SESSION = "bulk-session";
     private static final String FINGERPRINT = "bulk-session|2026-12-22T10:00:00Z|null|3";
     private static final String OTHER_FINGERPRINT = "bulk-session|2026-12-22T10:00:00Z|null|4";
+    // LPT-2770: shared booking id (PMD AvoidDuplicateLiterals)
+    private static final String BOOKING_B1 = "b-1";
 
     @Autowired
     private BulkReservationRequestRepository repository;
@@ -179,14 +181,14 @@ class BulkReservationRequestRepositoryTest extends AbstractRepositoryTest {
             }));
             assertTrue(claimed.await(10, SECONDS));
 
-            final Future<Integer> second = threads.submit(() -> claimAndGrant(requestId, "b-1"));
+            final Future<Integer> second = threads.submit(() -> claimAndGrant(requestId, BOOKING_B1));
             assertThrows(TimeoutException.class, () -> second.get(500, MILLISECONDS));
 
             rollBack.countDown();
             first.get(10, SECONDS);
 
             assertEquals(1, second.get(10, SECONDS));
-            assertEquals(List.of("b-1"), repository.findById(requestId).orElseThrow().bookingIdList());
+            assertEquals(List.of(BOOKING_B1), repository.findById(requestId).orElseThrow().bookingIdList());
         }
 
         // R7, variant 2: the first call is refused and forgets its claim, as a refusal does
@@ -196,13 +198,13 @@ class BulkReservationRequestRepositoryTest extends AbstractRepositoryTest {
             final String requestId = newRequestId();
             final Race race = startRaceAgainstAClaimOf(requestId);
 
-            final Future<Integer> second = threads.submit(() -> claimAndGrant(requestId, "b-1"));
+            final Future<Integer> second = threads.submit(() -> claimAndGrant(requestId, BOOKING_B1));
             assertThrows(TimeoutException.class, () -> second.get(500, MILLISECONDS));
 
             race.finish(() -> assertEquals(1, repository.releaseClaim(requestId)));
 
             assertEquals(1, second.get(10, SECONDS));
-            assertEquals(List.of("b-1"), repository.findById(requestId).orElseThrow().bookingIdList());
+            assertEquals(List.of(BOOKING_B1), repository.findById(requestId).orElseThrow().bookingIdList());
         }
 
         // LPT-2770 Part A: the session lock really blocks a second bulk call until the first commits

@@ -83,6 +83,8 @@ class ReservationServiceTest {
     private static final LocalDate BULK_SESSION_DATE = LocalDate.of(2026, 12, 22);
     private static final String BULK_START = "2026-12-22T10:00:00.000Z";
     private static final String BULK_OU_CODE = "B01LY00";
+    // LPT-2770: shared jurisdiction literal
+    private static final String MAGISTRATES = "MAGISTRATES";
 
     @InjectMocks
     private ReservationService reservationService;
@@ -974,7 +976,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSessionGrantsWhatFitsWithTheRequestedDuration() {
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkDurationSession("MAGISTRATES", false, false);
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkDurationSession(MAGISTRATES, false, false);
         givenBulkClaimAndLock(session);
         when(sessionsService.bookableCount(session, 60)).thenReturn(6);
         givenBulkWritesSucceed();
@@ -992,7 +994,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSessionWithoutADurationIsInvalid() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", false, false));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, false, false));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(null, 3));
@@ -1113,7 +1115,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSplitSessionIsNotSupported() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", true, false));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, true, false));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(60, 3));
@@ -1126,7 +1128,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnAnOverbookableDurationBasedSplitSessionIsNotSupportedEither() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", true, true));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, true, true));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(60, 3));
@@ -1244,7 +1246,7 @@ class ReservationServiceTest {
         final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkSession(overbookable, adSplit);
         session.setSlotBased(true);
         session.setMaxSlots(60);
-        session.setJurisdiction("MAGISTRATES");
+        session.setJurisdiction(MAGISTRATES);
         return session;
     }
 

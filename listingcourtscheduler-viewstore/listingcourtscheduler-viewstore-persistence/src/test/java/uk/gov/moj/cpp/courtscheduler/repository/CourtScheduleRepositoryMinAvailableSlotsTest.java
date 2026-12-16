@@ -4,13 +4,16 @@ import static java.util.UUID.randomUUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
 import uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 
-import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -23,9 +26,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -206,11 +211,9 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
     }
 
     @Test
-    void shouldEndThePageOrderWithIdOnlyWhenTheParameterIsSent() throws ReflectiveOperationException { // R9b
-        final CourtScheduleRepositoryImpl impl = new CourtScheduleRepositoryImpl();
-
-        final String withParameter = orderByClauseOf(buildFullQuery(impl, request(DEFAULT_MIN_AVAILABLE_SLOTS)));
-        final String withoutParameter = orderByClauseOf(buildFullQuery(impl, request(null)));
+    void shouldEndThePageOrderWithIdOnlyWhenTheParameterIsSent() { // R9b
+        final String withParameter = orderByClauseOf(pageSqlOf(request(DEFAULT_MIN_AVAILABLE_SLOTS)));
+        final String withoutParameter = orderByClauseOf(pageSqlOf(request(null)));
 
         assertEquals(TIE_BROKEN_ORDER_BY, withParameter);
         // Without the parameter the page SQL keeps its original order, with no id key.
@@ -349,14 +352,26 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
                 .collect(Collectors.toSet());
     }
 
-    /** The page SQL as built for this request; the method is private, so read it reflectively. */
-    private static String buildFullQuery(final CourtScheduleRepositoryImpl impl,
-                                         final HearingSlotRequestParam requestParam)
-            throws ReflectiveOperationException {
-        final Method method = CourtScheduleRepositoryImpl.class.getDeclaredMethod("buildFullQuery",
-                HearingSlotRequestParam.class);
-        method.setAccessible(true);
-        return (String) method.invoke(impl, requestParam);
+    /**
+     * LPT-2770: the page SQL as getCourtSchedules sends it for this request, captured from a mock
+     * EntityManager instead of calling the private builder reflectively (PMD AvoidAccessibilityAlteration).
+     */
+    private static String pageSqlOf(final HearingSlotRequestParam requestParam) {
+        final EntityManager capturing = mock(EntityManager.class);
+        final Query countQuery = mock(Query.class);
+        final Query pageQuery = mock(Query.class);
+        when(capturing.createNativeQuery(anyString())).thenReturn(countQuery);
+        when(countQuery.getSingleResult()).thenReturn(0);
+        when(capturing.createNativeQuery(anyString(), anyString())).thenReturn(pageQuery);
+        when(pageQuery.getResultList()).thenReturn(List.of());
+        final CourtScheduleRepositoryImpl impl = new CourtScheduleRepositoryImpl();
+        impl.entityManager = capturing;
+
+        impl.getCourtSchedules(requestParam);
+
+        final ArgumentCaptor<String> pageSql = ArgumentCaptor.forClass(String.class);
+        verify(capturing).createNativeQuery(pageSql.capture(), anyString());
+        return pageSql.getValue();
     }
 
     /** From the last ORDER BY up to LIMIT, whitespace collapsed. */
