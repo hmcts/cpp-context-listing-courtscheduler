@@ -5,6 +5,7 @@ import static uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant.PROV
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.BookingState;
 import uk.gov.moj.cpp.courtscheduler.common.converter.ListToJsonArrayConverter;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateUnconfirmedBookingsBulk;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingInfo;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingSlots;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
@@ -88,6 +89,15 @@ public class ProvisionalBookingService {
         return Json.createObjectBuilder()
                 .add(BOOKING_ID, bookingId)
                 .build();
+    }
+
+    /**
+     * LPT-2770 Part A: POST /unconfirmedBookings/bulk. No annotation of its own: the class-level
+     * {@code @Transactional} makes this the outermost boundary, so the holds, the booking log and
+     * the request record commit together when it returns, and roll back together on any exception.
+     */
+    public BulkReservationOutcome bookUnconfirmedBookingsInBulk(final CourtschedulerCreateUnconfirmedBookingsBulk request) {
+        return reservationService.reserveBulk(request);
     }
 
     /**
