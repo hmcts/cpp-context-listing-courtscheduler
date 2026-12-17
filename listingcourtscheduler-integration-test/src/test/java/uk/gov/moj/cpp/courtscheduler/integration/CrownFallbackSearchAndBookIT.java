@@ -7,9 +7,12 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils.LONDON_ZONE;
+import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtCentres;
 import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomAtCentre;
 import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomsAtCentres;
 
+import uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.CpCourtCentreStub;
+import uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.CpCourtRoomStub;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 
@@ -58,6 +61,13 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
     private static final String HEARING_DATE = "hearingDate";
     private static final String IS_DRAFT = "isDraft";
     private static final String SOURCE = "source";
+    private static final String REF_OU_CODE = "C01SW00";
+    private static final String REF_COURT_HOUSE_NAME = "Southwark Crown Court";
+    private static final String REF_OPERATIONAL_UNIT = "C01";
+    private static final String COURTROOM_03 = "Courtroom 03";
+    private static final String COURTROOM_04 = "Courtroom 04";
+    private static final int COURTROOM_03_NUMBER = 2380;
+    private static final int COURTROOM_04_NUMBER = 2381;
 
 
     private static final String ACCEPT = "application/vnd.courtscheduler.crown.search.and.book+json";
@@ -203,9 +213,10 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
 
     @Test
     void shouldReturn422NoAvailabilityAndKeepHeldBookingWhenMoveFindsNoSessionAndCannotAutoCreate() throws Exception {
-        // SPRDT-1539 (H23): search runs BEFORE release. A centre with no session and no ouCode on the
-        // request cannot auto-create, so the move answers 422 NO_AVAILABILITY [date] and the hearing
-        // keeps its existing allocation.
+        // SPRDT-1539 (H23): search runs BEFORE release. SPRDT-1670: auto-creation is impossible only
+        // when the request names no courtroom, reference data has no courtroom for the centre, the
+        // centre has no session and the request carries no ouCode. The move then answers 422
+        // NO_AVAILABILITY [date] and the hearing keeps its existing allocation.
         final String centreId = UUID.randomUUID().toString();
         final String roomId = UUID.randomUUID().toString();
         final String hearingId = UUID.randomUUID().toString();
@@ -218,23 +229,183 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat(first.getStatus(), is(OK.getStatusCode()));
 
         final String emptyCentreId = UUID.randomUUID().toString();
-        // Register roomId as valid for emptyCentreId too so the COURTROOM_NOT_FOUND check passes;
-        // the 422 NO_AVAILABILITY then fires because emptyCentreId has no sessions.
-        stubCpCourtRoomsAtCentres(List.of(Map.entry(centreId, roomId), Map.entry(emptyCentreId, roomId)));
-        final Response rejected = callFallback(hearingId, emptyCentreId, roomId, day2, 100, CROWN_FB_UPDATE);
+        final Response rejected = callFallback(hearingId, emptyCentreId, null, day2, 100, CROWN_FB_UPDATE);
 
         assertThat(rejected.getStatus(), is(422));
         final JsonObject error = parse(body(rejected));
         assertThat(error.getString("errorCode"), is("NO_AVAILABILITY"));
         assertThat(error.getJsonArray("unavailableDates").getString(0), is(day2.toString()));
 
-        final List<AllocatedListing> rows = databaseReader.allocatedListings().stream()
-                .filter(al -> hearingId.equals(al.getHearingId()))
-                .collect(Collectors.toList());
+        final List<AllocatedListing> rows = allocationsOf(hearingId);
         assertThat("existing allocation untouched", rows.size(), is(1));
         assertThat(rows.get(0).getCourtScheduleId(), is(session1));
         assertThat("existing session still charged",
                 databaseReader.courtScheduleById(session1).getAvailableDuration(), is(260));
+    }
+
+    @Test
+    void shouldCreateSessionFromReferenceDataAndMoveBookedHearingToCentreWithNoSessionAndNoOuCode() throws Exception {
+        // SPRDT-1670 (T25): a booked hearing moved to a centre with no session at all, with no ouCode
+        // on the request. Reference data knows the room, so the session is created from it and the
+        // hearing moves; before the fix this answered 422 NO_AVAILABILITY.
+        final String centreId = UUID.randomUUID().toString();
+        final String roomId = UUID.randomUUID().toString();
+        final String emptyCentreId = UUID.randomUUID().toString();
+        final String roomAtEmptyCentre = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate day1 = LocalDate.now().plusDays(14);
+        final LocalDate day2 = day1.plusDays(1);
+
+        final String session1 = seedSession(day1, roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtCentres(List.of(
+                new CpCourtCentreStub(centreId, C01_CY00, "Croydon Crown Court", "C01",
+                        List.of(new CpCourtRoomStub(roomId, 1, "Court 1"))),
+                new CpCourtCentreStub(emptyCentreId, REF_OU_CODE, REF_COURT_HOUSE_NAME, REF_OPERATIONAL_UNIT,
+                        List.of(new CpCourtRoomStub(roomAtEmptyCentre, COURTROOM_04_NUMBER, COURTROOM_04)))));
+        final Response first = callFallback(hearingId, centreId, roomId, day1, 100, CROWN_FB_LIST_2);
+        assertThat(first.getStatus(), is(OK.getStatusCode()));
+
+        final Response moved = callFallback(hearingId, emptyCentreId, roomAtEmptyCentre, day2, 100, CROWN_FB_UPDATE);
+
+        assertThat(moved.getStatus(), is(OK.getStatusCode()));
+        final JsonObject body = parse(body(moved));
+        final String createdId = body.getString(COURT_SCHEDULE_ID);
+        assertThat(body.getBoolean(IS_DRAFT), is(false));
+
+        final CourtSchedule created = databaseReader.courtScheduleById(createdId);
+        assertThat(created.getCourtHouseId(), is(emptyCentreId));
+        assertThat(created.getCourtRoomId(), is(roomAtEmptyCentre));
+        assertThat(created.getSessionDate(), is(day2));
+        assertReferenceDataFields(created, COURTROOM_04, COURTROOM_04_NUMBER);
+
+        final List<AllocatedListing> rows = allocationsOf(hearingId);
+        assertThat("the hearing holds one booking, on the created session", rows.size(), is(1));
+        assertThat(rows.get(0).getCourtScheduleId(), is(createdId));
+        assertThat(rows.get(0).getSource(), is("MOVE"));
+        assertThat("the old session is given its minutes back",
+                databaseReader.courtScheduleById(session1).getAvailableDuration(), is(360));
+    }
+
+    @Test
+    void shouldLabelSessionCreatedOnMoveFromReferenceDataNotFromSessionInAnotherRoom() throws Exception {
+        // SPRDT-1670 (T07): the centre's sessions are all in Courtroom 03. A booked hearing is moved
+        // to Courtroom 04, which has never had a session, so one is created. It must be labelled
+        // Courtroom 04 from reference data, with a break time on its own date; before the fix it
+        // copied the name, number, court house and break time of the newest Courtroom 03 session.
+        final String centreId = UUID.randomUUID().toString();
+        final String courtroom03 = UUID.randomUUID().toString();
+        final String courtroom04 = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate date = LocalDate.now().plusDays(14);
+
+        seedSession(date, courtroom03, "CR", centreId, C01_CY00, false, false, 360);
+        seedSession(date.plusDays(30), courtroom03, "CR", centreId, C01_CY00, false, false, 360);
+        stubReferenceDataCentre(centreId,
+                new CpCourtRoomStub(courtroom03, COURTROOM_03_NUMBER, COURTROOM_03),
+                new CpCourtRoomStub(courtroom04, COURTROOM_04_NUMBER, COURTROOM_04));
+        final Response first = callFallback(hearingId, centreId, courtroom03, date, 100, CROWN_FB_LIST_2);
+        assertThat(first.getStatus(), is(OK.getStatusCode()));
+
+        final Response moved = callFallback(hearingId, centreId, courtroom04, date, 100, CROWN_FB_UPDATE);
+
+        assertThat(moved.getStatus(), is(OK.getStatusCode()));
+        final String createdId = parse(body(moved)).getString(COURT_SCHEDULE_ID);
+        final CourtSchedule created = databaseReader.courtScheduleById(createdId);
+        assertThat(created.getCourtRoomId(), is(courtroom04));
+        assertReferenceDataFields(created, COURTROOM_04, COURTROOM_04_NUMBER);
+        assertThat(created.getNationalBreakTime(), is(date.atTime(13, 0).atZone(LONDON_ZONE).toInstant()));
+
+        final List<AllocatedListing> rows = allocationsOf(hearingId);
+        assertThat(rows.size(), is(1));
+        assertThat(rows.get(0).getCourtScheduleId(), is(createdId));
+        assertThat("the booking row carries Courtroom 04's number", rows.get(0).getCourtRoomId(), is(COURTROOM_04_NUMBER));
+    }
+
+    @Test
+    void shouldComputeBreakTimeOfCreatedSessionOnItsOwnDateInSummerAndWinterTime() throws Exception {
+        // SPRDT-1670 (T06): the break time is 13:00 Europe/London on the session's own date, so
+        // 12:00 UTC in summer time and 13:00 UTC in winter; before the fix it was copied from the
+        // room's newest session, whatever that session's date.
+        final String centreId = UUID.randomUUID().toString();
+        final String roomId = UUID.randomUUID().toString();
+        final LocalDate summerDate = firstDateWithLondonUtcOffset(1);
+        final LocalDate winterDate = firstDateWithLondonUtcOffset(0);
+
+        seedSession(LocalDate.now().plusDays(500), roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubReferenceDataCentre(centreId, new CpCourtRoomStub(roomId, COURTROOM_04_NUMBER, COURTROOM_04));
+
+        final CourtSchedule summer = createdSessionOf(
+                callFallback(UUID.randomUUID().toString(), centreId, roomId, summerDate, 20, CROWN_FB_UPDATE));
+        final CourtSchedule winter = createdSessionOf(
+                callFallback(UUID.randomUUID().toString(), centreId, roomId, winterDate, 20, CROWN_FB_UPDATE));
+
+        assertThat(summer.getNationalBreakTime(), is(summerDate.atTime(12, 0).toInstant(ZoneOffset.UTC)));
+        assertThat(winter.getNationalBreakTime(), is(winterDate.atTime(13, 0).toInstant(ZoneOffset.UTC)));
+    }
+
+    @Test
+    void shouldCreateSessionFromReferenceDataAndAllocateAtCentreWithNoSessionAndNoOuCode() throws Exception {
+        // SPRDT-1670 (question 17, T23): a hearing with no booking, a centre with no session at all
+        // and no ouCode on the request. Reference data knows the room, so the session is created
+        // from it and the hearing allocated; before the fix this answered 422 NO_SESSION_FOUND.
+        final String centreId = UUID.randomUUID().toString();
+        final String roomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate date = LocalDate.now().plusDays(14);
+
+        stubReferenceDataCentre(centreId, new CpCourtRoomStub(roomId, COURTROOM_04_NUMBER, COURTROOM_04));
+
+        final Response response = callFallback(hearingId, centreId, roomId, date, 20, CROWN_FB_UPDATE);
+
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        final JsonObject body = parse(body(response));
+        final String createdId = body.getString(COURT_SCHEDULE_ID);
+        assertThat(body.getBoolean(IS_DRAFT), is(false));
+
+        final CourtSchedule created = databaseReader.courtScheduleById(createdId);
+        assertThat(created.getCourtHouseId(), is(centreId));
+        assertThat(created.getCourtRoomId(), is(roomId));
+        assertThat(created.getListingProfileId(), is("CROWN-FB-AUTO"));
+        assertThat(created.getBusinessType(), is("LNG"));
+        assertReferenceDataFields(created, COURTROOM_04, COURTROOM_04_NUMBER);
+        assertThat(created.getNationalBreakTime(), is(date.atTime(13, 0).atZone(LONDON_ZONE).toInstant()));
+
+        final List<AllocatedListing> rows = allocationsOf(hearingId);
+        assertThat("the hearing is allocated on the created session", rows.size(), is(1));
+        assertThat(rows.get(0).getCourtScheduleId(), is(createdId));
+        assertThat(rows.get(0).getSource(), is("AUTO_CREATE_SAB"));
+        assertThat(rows.get(0).getCourtRoomId(), is(COURTROOM_04_NUMBER));
+    }
+
+    @Test
+    void shouldCreateDraftSessionInLowestNumberedReferenceDataRoomWhenRoomOmitted() throws Exception {
+        // SPRDT-1670: a request with no courtroom gets a DRAFT session in the centre's first
+        // courtroom, i.e. the lowest reference-data room number (not the first name alphabetically:
+        // "Courtroom 01 (Hilton)" sorts before "Crown Court 3-1"). The centre has no session and the
+        // request carries no ouCode, so the centre fields can only come from reference data.
+        final String centreId = UUID.randomUUID().toString();
+        final String hiltonRoom = UUID.randomUUID().toString();
+        final String firstRoom = UUID.randomUUID().toString();
+        final String secondRoom = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate date = LocalDate.now().plusDays(14);
+
+        stubReferenceDataCentre(centreId,
+                new CpCourtRoomStub(hiltonRoom, 3990, "Courtroom 01 (Hilton)"),
+                new CpCourtRoomStub(secondRoom, 1424, "Crown Court 3-2"),
+                new CpCourtRoomStub(firstRoom, 1423, "Crown Court 3-1"));
+
+        final Response response = callFallback(hearingId, centreId, null, date, 20, CROWN_FB_LIST_2);
+
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        final JsonObject body = parse(body(response));
+        assertThat(body.getBoolean(IS_DRAFT), is(true));
+
+        final CourtSchedule created = databaseReader.courtScheduleById(body.getString(COURT_SCHEDULE_ID));
+        assertThat(created.isDraft(), is(true));
+        assertThat(created.getBusinessType(), is("GENC"));
+        assertThat(created.getCourtRoomId(), is(firstRoom));
+        assertReferenceDataFields(created, "Crown Court 3-1", 1423);
     }
 
     @Test
@@ -290,8 +461,9 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
 
         // Template session at the same centre+room but on a different date: the target date has no
         // session, so the engine must create one, copying only residual metadata from this template.
+        // SPRDT-1670: the room and centre fields are the reference-data courtroom's, not the template's.
         seedSession(date.plusDays(7), roomId, "CR", centreId, C01_CY00, false, false, 300);
-        stubCpCourtRoomAtCentre(centreId, roomId);
+        stubReferenceDataCentre(centreId, new CpCourtRoomStub(roomId, COURTROOM_04_NUMBER, COURTROOM_04));
 
         // An afternoon hearing time: the created session must still end at 17:00 (SPRDT-1324), not
         // at start + the 360-minute capacity, which would have put it at 18:30. 17:00 is a
@@ -320,6 +492,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat(created.isSlotBased(), is(false));
         assertThat(created.isSupportAdSplit(), is(false));
         assertThat(created.getCourtRoomId(), is(roomId));
+        assertReferenceDataFields(created, COURTROOM_04, COURTROOM_04_NUMBER);
         assertThat(created.getSessionDate(), is(date));
         assertThat(java.sql.Timestamp.from(created.getSessionStartTime()).toLocalDateTime(),
                 is(date.atTime(12, 30)));
@@ -361,8 +534,9 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
     @Test
     void shouldAutoCreateSessionAtNeverSeededCentreWhenOuCodeSupplied() throws Exception {
         // SPRDT-1283 part 1: a centre with NO session at all to copy metadata from no longer blocks
-        // auto-creation — the session is built from the request's own metadata (ouCode/names) and
-        // starts at the requested hearing time.
+        // auto-creation, and the session starts at the requested hearing time.
+        // SPRDT-1670 (T24): the room and centre fields come from reference data, which wins over
+        // the ouCode and the names the request carries.
         final String centreId = UUID.randomUUID().toString();
         final String roomId = UUID.randomUUID().toString();
         final String hearingId = UUID.randomUUID().toString();
@@ -370,7 +544,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final String hearingTime = date + "T11:30:00Z";
 
         // deliberately NO seeded session anywhere at this centre
-        stubCpCourtRoomAtCentre(centreId, roomId);
+        stubReferenceDataCentre(centreId, new CpCourtRoomStub(roomId, COURTROOM_04_NUMBER, COURTROOM_04));
         final Response response = postCommand(HEARINGS + hearingId, ACCEPT, SYSTEM_USER_ID,
                 Json.createObjectBuilder()
                         .add(COURT_CENTRE_ID, centreId)
@@ -390,11 +564,9 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat(body.getBoolean(IS_DRAFT), is(false));
 
         final CourtSchedule created = databaseReader.courtScheduleById(createdId);
-        assertThat(created.getOuCode(), is(C99_XX00));
         assertThat(created.getCourtHouseId(), is(centreId));
-        assertThat(created.getCourtHouseName(), is("Never Seeded Crown Court"));
         assertThat(created.getCourtRoomId(), is(roomId));
-        assertThat(created.getCourtRoomName(), is("Courtroom 7"));
+        assertReferenceDataFields(created, COURTROOM_04, COURTROOM_04_NUMBER);
         assertThat(created.getListingProfileId(), is("CROWN-FB-AUTO"));
         assertThat(created.getBusinessType(), is("LNG"));
         assertThat(created.getCourtSession(), is("AD"));
@@ -414,6 +586,8 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
                 .collect(Collectors.toList());
         assertThat("hearing booked onto the auto-created session", booked.size(), is(1));
         assertThat(booked.get(0).getCourtScheduleId(), is(createdId));
+        assertThat("the booking row carries the reference-data room number",
+                booked.get(0).getCourtRoomId(), is(COURTROOM_04_NUMBER));
     }
 
     @Test
@@ -546,21 +720,11 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat("hearing must stay on its original session", rows.get(0).getCourtScheduleId(), is(session1));
     }
 
-    // NOTE: allocated_listings.source IT coverage intentionally omitted.
-    //
-    // End-to-end verification that the EXEMPT_SAB / AUTO_CREATE_SAB marker lands on
-    // allocated_listings.source requires the Crown fallback path's follow-up UPDATE to run within
-    // the command-handler's JTA transaction — which the current plumbing (save-based override
-    // through AllocatedListingRepository.updateSourceByHearingId) doesn't reliably guarantee
-    // outside the command-dispatch boundary. The marker IS correctly set on the AllocatedSlot
-    // before the save pipeline and is covered at the unit-test level by
-    // SlotsUpdateServiceTest.CrownFallbackSearchAndBook.shouldStampExemptSabSourceOnAllocatedSlot
-    // and .shouldAutoCreateSessionAndBookWhenSearchReturnsEmpty.
-    //
-    // Tracked as a follow-up: the label-persistence flow needs either (a) a dedicated
-    // @Transactional wrapper service method, or (b) the existing saveAllocatedListing pipeline
-    // amended to not null out source between AllocatedSlot and AllocatedListing. Both options
-    // are non-trivial and best handled in a dedicated ticket.
+    // NOTE: allocated_listings.source. The AUTO_CREATE_SAB and MOVE markers are asserted on the
+    // stored row by shouldCreateSessionFromReferenceDataAndAllocateAtCentreWithNoSessionAndNoOuCode
+    // and shouldCreateSessionFromReferenceDataAndMoveBookedHearingToCentreWithNoSessionAndNoOuCode
+    // (SPRDT-1670). EXEMPT_SAB has no IT assertion yet; it is covered at the unit-test level by
+    // SlotsUpdateServiceTest.CrownFallbackSearchAndBook.shouldStampExemptSabSourceOnAllocatedSlot.
 
     // --- helpers ---
 
@@ -583,6 +747,40 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
 
     private static String body(final Response response) {
         return response.readEntity(String.class);
+    }
+
+    /** Reference data for one court centre with the given courtrooms, and nothing else. */
+    private static void stubReferenceDataCentre(final String courtCentreId, final CpCourtRoomStub... courtRooms) {
+        stubCpCourtCentres(List.of(new CpCourtCentreStub(
+                courtCentreId, REF_OU_CODE, REF_COURT_HOUSE_NAME, REF_OPERATIONAL_UNIT, List.of(courtRooms))));
+    }
+
+    private static void assertReferenceDataFields(final CourtSchedule created, final String roomName, final int roomNumber) {
+        assertThat(created.getCourtRoomName(), is(roomName));
+        assertThat(created.getCourtRoomNumber(), is(roomNumber));
+        assertThat(created.getOuCode(), is(REF_OU_CODE));
+        assertThat(created.getCourtHouseName(), is(REF_COURT_HOUSE_NAME));
+        assertThat(created.getOperationalUnit(), is(REF_OPERATIONAL_UNIT));
+    }
+
+    private List<AllocatedListing> allocationsOf(final String hearingId) {
+        return databaseReader.allocatedListings().stream()
+                .filter(al -> hearingId.equals(al.getHearingId()))
+                .collect(Collectors.toList());
+    }
+
+    private CourtSchedule createdSessionOf(final Response response) {
+        assertThat(response.getStatus(), is(OK.getStatusCode()));
+        return databaseReader.courtScheduleById(parse(body(response)).getString(COURT_SCHEDULE_ID));
+    }
+
+    /** The first date, two weeks or more from today, on which London is {@code hours} ahead of UTC. */
+    private static LocalDate firstDateWithLondonUtcOffset(final int hours) {
+        LocalDate date = LocalDate.now().plusDays(14);
+        while (date.atTime(12, 0).atZone(LONDON_ZONE).getOffset().getTotalSeconds() != hours * 3600) {
+            date = date.plusDays(1);
+        }
+        return date;
     }
 
     private static JsonObject parse(final String payload) {

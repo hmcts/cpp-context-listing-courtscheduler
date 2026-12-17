@@ -20,10 +20,13 @@ import uk.gov.moj.cpp.courtscheduler.api.converter.AllocatedSlotConverter;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ChangeCourtRoomForMultidayHearingRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.ChangeCourtRoomForMultidayHearingResponse;
+import uk.gov.moj.cpp.courtscheduler.common.service.ReferenceDataCache;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoom;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownFallbackRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackResponse;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSearchResult;
+import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSessionDetails;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownSearchAndBookRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownSearchAndBookResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Hearing;
@@ -100,6 +103,11 @@ class SlotsUpdateServiceTest {
     private static final String SOURCE_AUTO_CREATE_SAB = "AUTO_CREATE_SAB";
     private static final String SOURCE_EXEMPT_SAB = "EXEMPT_SAB";
     private static final String SOURCE_NONPOLICE = "NONPOLICE";
+    private static final String REF_ROOM_NAME = "Courtroom 04";
+    private static final int REF_ROOM_NUMBER = 2381;
+    private static final String REF_OU_CODE = "C01SW00";
+    private static final String REF_COURT_HOUSE_NAME = "Southwark Crown Court";
+    private static final String REF_OPERATIONAL_UNIT = "C01";
 
 
     @Mock
@@ -117,6 +125,9 @@ class SlotsUpdateServiceTest {
     @Mock
     private uk.gov.moj.cpp.courtscheduler.common.service.ExtendMultidayHearingService extendMultidayHearingService;
 
+    @Mock
+    private ReferenceDataCache referenceDataCache;
+
     @InjectMocks
     private SlotsUpdateService service;
 
@@ -126,6 +137,7 @@ class SlotsUpdateServiceTest {
         setField(service, "provisionalBookingRepository", provisionalBookingRepository);
         setField(service, "allocatedListingRepository", allocatedListingRepository);
         setField(service, "extendMultidayHearingService", extendMultidayHearingService);
+        setField(service, "referenceDataCache", referenceDataCache);
     }
 
     @Test
@@ -308,6 +320,16 @@ class SlotsUpdateServiceTest {
     }
 
     /* default */
+    private static CourtRoom referenceDataCourtRoom(final String courtRoomId) {
+        return new CourtRoom()
+                .id(courtRoomId)
+                .courtroomName(REF_ROOM_NAME)
+                .cppCourtRoomId(REF_ROOM_NUMBER)
+                .oucode(REF_OU_CODE)
+                .oucodeL3Name(REF_COURT_HOUSE_NAME)
+                .oucodeL2Code(REF_OPERATIONAL_UNIT);
+    }
+
     @Nested
     class AreConsecutiveBusinessDays {
 
@@ -701,8 +723,13 @@ class SlotsUpdateServiceTest {
             when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
                     .thenReturn(Optional.empty());
 
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(request.getCourtRoomId(), request.getCourtCentreId()))
+                    .thenReturn(Optional.of(referenceDataCourtRoom(request.getCourtRoomId())));
+
             final CourtSchedule created = buildSession(createdScheduleId, request.getHearingDate(), false, "CR");
-            when(courtScheduleRepository.createCrownFallbackSession(eq(request)))
+            final org.mockito.ArgumentCaptor<CrownFallbackSessionDetails> detailsCaptor =
+                    org.mockito.ArgumentCaptor.forClass(CrownFallbackSessionDetails.class);
+            when(courtScheduleRepository.createCrownFallbackSession(eq(request), detailsCaptor.capture()))
                     .thenReturn(Optional.of(new CrownFallbackSearchResult(created, false)));
             @SuppressWarnings(UNCHECKED)
             final org.mockito.ArgumentCaptor<List<AllocatedSlot>> slotCaptor =
@@ -715,9 +742,10 @@ class SlotsUpdateServiceTest {
             assertEquals(createdScheduleId, response.courtScheduleId());
             assertEquals(false, response.isDraft());
             assertEquals(false, response.overbooked());
-            // SPRDT-1283: the full request travels to the repository so a never-seeded centre can
-            // build the session from the request's own metadata (ouCode/centre/room names).
-            verify(courtScheduleRepository).createCrownFallbackSession(eq(request));
+            // SPRDT-1670: the room-dependent fields handed to the repository are the reference-data
+            // courtroom's, for the centre the request names.
+            assertEquals(new CrownFallbackSessionDetails(request.getCourtRoomId(), REF_ROOM_NAME, REF_ROOM_NUMBER,
+                    REF_OU_CODE, REF_COURT_HOUSE_NAME, REF_OPERATIONAL_UNIT), detailsCaptor.getValue());
             // Allocation via on-the-fly session creation is stamped AUTO_CREATE_SAB on the DB row.
             assertEquals(SOURCE_AUTO_CREATE_SAB, slotCaptor.getValue().get(0).getSource());
             verify(allocatedListingRepository).updateSourceByHearingId(hearingId, SOURCE_AUTO_CREATE_SAB);
@@ -725,20 +753,97 @@ class SlotsUpdateServiceTest {
 
         @Test
         void shouldThrowNoSessionExceptionWhenSearchEmptyAndAutoCreateHasNoTemplateSession() {
-            // SPRDT-1283: creation is refused only when the centre has no session to copy metadata
-            // from AND the request carries no ouCode to build one from scratch.
+            // SPRDT-1283 / SPRDT-1670: creation is refused only when reference data gives no
+            // courtroom, the centre has no session to copy metadata from AND the request carries no
+            // ouCode. A named room always resolves or is refused, so this is a request without a room.
+            final String hearingId = UUID.randomUUID().toString();
+            final CrownFallbackRequest request = validRequest(hearingId).courtRoomId(null);
+
+            when(courtScheduleRepository.findAllocatedListingByHearingId(hearingId)).thenReturn(Optional.empty());
+            when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
+                    .thenReturn(Optional.empty());
+            when(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(request.getCourtCentreId())).thenReturn(Optional.empty());
+            when(courtScheduleRepository.createCrownFallbackSession(request, CrownFallbackSessionDetails.unresolved()))
+                    .thenReturn(Optional.empty());
+
+            Assertions.assertThrows(CrownFallbackNoSessionException.class,
+                    () -> service.crownFallbackSearchAndBook(request));
+            verify(courtScheduleRepository, org.mockito.Mockito.never()).saveBookedSlots(any(), anyBoolean(), anyBoolean());
+        }
+
+        @Test
+        void shouldRefuseWithCourtroomNotFoundAndCreateNothingWhenRequestedRoomIsNotInReferenceData() {
             final String hearingId = UUID.randomUUID().toString();
             final CrownFallbackRequest request = validRequest(hearingId);
 
             when(courtScheduleRepository.findAllocatedListingByHearingId(hearingId)).thenReturn(Optional.empty());
             when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
                     .thenReturn(Optional.empty());
-            when(courtScheduleRepository.createCrownFallbackSession(any(CrownFallbackRequest.class)))
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(request.getCourtRoomId(), request.getCourtCentreId()))
                     .thenReturn(Optional.empty());
 
-            Assertions.assertThrows(CrownFallbackNoSessionException.class,
-                    () -> service.crownFallbackSearchAndBook(request));
-            verify(courtScheduleRepository, org.mockito.Mockito.never()).saveBookedSlots(any(), anyBoolean(), anyBoolean());
+            final ExtendMultidayHearingException thrown = Assertions.assertThrows(
+                    ExtendMultidayHearingException.class, () -> service.crownFallbackSearchAndBook(request));
+
+            assertEquals(ExtendMultidayHearingException.ErrorCode.COURTROOM_NOT_FOUND, thrown.getErrorCode());
+            verify(courtScheduleRepository, never()).createCrownFallbackSession(any(), any());
+            verify(courtScheduleRepository, never()).saveBookedSlots(any(), anyBoolean(), anyBoolean());
+        }
+
+        @Test
+        void shouldCreateDraftSessionInFirstCourtRoomOfCentreWhenNoRoomRequested() {
+            final String hearingId = UUID.randomUUID().toString();
+            final CrownFallbackRequest request = validRequest(hearingId).courtRoomId(null);
+            final String firstRoomId = UUID.randomUUID().toString();
+
+            when(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(request.getCourtCentreId()))
+                    .thenReturn(Optional.of(referenceDataCourtRoom(firstRoomId)));
+
+            final CrownFallbackSessionDetails details = detailsPassedToAutoCreate(hearingId, request);
+
+            assertEquals(new CrownFallbackSessionDetails(firstRoomId, REF_ROOM_NAME, REF_ROOM_NUMBER,
+                    REF_OU_CODE, REF_COURT_HOUSE_NAME, REF_OPERATIONAL_UNIT), details);
+            verify(referenceDataCache, never()).getCpCourtRoomByCourtRoomIdAndCourtCentreId(any(), any());
+        }
+
+        @Test
+        void shouldCreateDraftSessionWithoutReferenceDataWhenCentreHasNoCourtRoomInReferenceData() {
+            final String hearingId = UUID.randomUUID().toString();
+            final CrownFallbackRequest request = validRequest(hearingId).courtRoomId(null);
+
+            when(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(request.getCourtCentreId())).thenReturn(Optional.empty());
+
+            assertEquals(CrownFallbackSessionDetails.unresolved(), detailsPassedToAutoCreate(hearingId, request));
+        }
+
+        @Test
+        void shouldCreateDraftSessionWithoutReferenceDataWhenReferenceDataCannotBeRead() {
+            final String hearingId = UUID.randomUUID().toString();
+            final CrownFallbackRequest request = validRequest(hearingId).courtRoomId(null);
+
+            when(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(request.getCourtCentreId()))
+                    .thenThrow(new org.springframework.web.client.ResourceAccessException("reference data is down"));
+
+            assertEquals(CrownFallbackSessionDetails.unresolved(), detailsPassedToAutoCreate(hearingId, request));
+        }
+
+        /** Runs a fresh booking that has to create its session and returns the details the repository was given. */
+        private CrownFallbackSessionDetails detailsPassedToAutoCreate(final String hearingId, final CrownFallbackRequest request) {
+            when(courtScheduleRepository.findAllocatedListingByHearingId(hearingId)).thenReturn(Optional.empty());
+            when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
+                    .thenReturn(Optional.empty());
+            final org.mockito.ArgumentCaptor<CrownFallbackSessionDetails> detailsCaptor =
+                    org.mockito.ArgumentCaptor.forClass(CrownFallbackSessionDetails.class);
+            final CourtSchedule created = buildSession(UUID.randomUUID().toString(), request.getHearingDate(), true, "GENC");
+            when(courtScheduleRepository.createCrownFallbackSession(eq(request), detailsCaptor.capture()))
+                    .thenReturn(Optional.of(new CrownFallbackSearchResult(created, false)));
+            when(courtScheduleRepository.saveBookedSlots(any(), eq(false), eq(false)))
+                    .thenReturn(new Result().msg("").success(true));
+
+            final CrownFallbackResponse response = service.crownFallbackSearchAndBook(request);
+
+            assertEquals(created.getCourtScheduleId(), response.courtScheduleId());
+            return detailsCaptor.getValue();
         }
 
         @Test
@@ -1168,7 +1273,9 @@ class SlotsUpdateServiceTest {
                     .thenReturn(List.of(heldSession(CS_HELD, LocalDate.of(2026, 9, 1), ROOM_A, false)));
             when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
                     .thenReturn(Optional.empty());
-            when(courtScheduleRepository.createCrownFallbackSession(any()))
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(ROOM_A, request.getCourtCentreId()))
+                    .thenReturn(Optional.of(referenceDataCourtRoom(ROOM_A)));
+            when(courtScheduleRepository.createCrownFallbackSession(any(), any()))
                     .thenReturn(Optional.of(new CrownFallbackSearchResult(created, false)));
             when(courtScheduleRepository.saveBookedSlots(any(), eq(false), eq(false), eq(false)))
                     .thenReturn(new Result().msg("").success(true));
@@ -1182,8 +1289,32 @@ class SlotsUpdateServiceTest {
 
         @Test
         void should_throwNoAvailabilityAndWriteNothing_when_nothingFoundAndAutoCreateImpossible() {
-            // Auto-create is impossible (no template session, no ouCode): 422 NO_AVAILABILITY [date],
-            // the existing allocation stays untouched - nothing released, nothing saved.
+            // Auto-create is impossible (no room requested, no reference-data courtroom, no template
+            // session, no ouCode): 422 NO_AVAILABILITY [date], the existing allocation stays untouched
+            // - nothing released, nothing saved.
+            final String hearingId = UUID.randomUUID().toString();
+            final LocalDate date = LocalDate.of(2026, 9, 2);
+            final CrownSearchAndBookRequest request = singleDayRequest(hearingId, date, null, 90);
+
+            when(allocatedListingRepository.findByHearingId(hearingId))
+                    .thenReturn(List.of(heldRow(hearingId, CS_HELD, 90, SOURCE_EXEMPT_SAB)));
+            when(courtScheduleRepository.getCourtSchedulesByIdList(List.of(CS_HELD)))
+                    .thenReturn(List.of(heldSession(CS_HELD, LocalDate.of(2026, 9, 1), ROOM_A, false)));
+            when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
+                    .thenReturn(Optional.empty());
+            when(courtScheduleRepository.createCrownFallbackSession(any(), eq(CrownFallbackSessionDetails.unresolved())))
+                    .thenReturn(Optional.empty());
+
+            final ExtendMultidayHearingException thrown = Assertions.assertThrows(
+                    ExtendMultidayHearingException.class, () -> service.crownSearchAndBook(request));
+
+            assertEquals(ExtendMultidayHearingException.ErrorCode.NO_AVAILABILITY, thrown.getErrorCode());
+            assertEquals(List.of(date), thrown.getUnavailableDates());
+            verifyNoWrites(hearingId);
+        }
+
+        @Test
+        void should_refuseWithCourtroomNotFoundAndWriteNothing_when_moveNeedsNewSessionInRoomMissingFromReferenceData() {
             final String hearingId = UUID.randomUUID().toString();
             final LocalDate date = LocalDate.of(2026, 9, 2);
             final CrownSearchAndBookRequest request = singleDayRequest(hearingId, date, ROOM_A, 90);
@@ -1194,13 +1325,14 @@ class SlotsUpdateServiceTest {
                     .thenReturn(List.of(heldSession(CS_HELD, LocalDate.of(2026, 9, 1), ROOM_A, false)));
             when(courtScheduleRepository.searchCrownFallbackSlots(any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any()))
                     .thenReturn(Optional.empty());
-            when(courtScheduleRepository.createCrownFallbackSession(any())).thenReturn(Optional.empty());
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(ROOM_A, request.getCourtCentreId()))
+                    .thenReturn(Optional.empty());
 
             final ExtendMultidayHearingException thrown = Assertions.assertThrows(
                     ExtendMultidayHearingException.class, () -> service.crownSearchAndBook(request));
 
-            assertEquals(ExtendMultidayHearingException.ErrorCode.NO_AVAILABILITY, thrown.getErrorCode());
-            assertEquals(List.of(date), thrown.getUnavailableDates());
+            assertEquals(ExtendMultidayHearingException.ErrorCode.COURTROOM_NOT_FOUND, thrown.getErrorCode());
+            verify(courtScheduleRepository, never()).createCrownFallbackSession(any(), any());
             verifyNoWrites(hearingId);
         }
 

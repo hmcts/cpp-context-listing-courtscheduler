@@ -5,6 +5,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoom;
 import uk.gov.moj.cpp.courtscheduler.domain.CourtScheduleRequestParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownFallbackRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSearchResult;
+import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSessionDetails;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Hearing;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.MiFilterCriteria;
@@ -55,12 +56,15 @@ public interface CourtScheduleRepositoryCustom {
     /**
      * SPRDT-1159 on-the-fly session creation for the Crown fallback: a duration-based AD session with
      * a fixed 360-minute capacity and overbooking disallowed — FINAL/LNG when a courtRoomId was
-     * supplied, DRAFT/GENC otherwise; residual metadata copied from the latest active session at the
-     * court centre. SPRDT-1283: when the centre has no session to copy from, the session is built
-     * from the request's own metadata (requires ouCode on the request); empty only when neither a
-     * template nor a request ouCode is available.
+     * supplied, DRAFT/GENC otherwise. SPRDT-1670: the room-dependent fields (room id of a DRAFT
+     * session, room name and number, ouCode, court house name, operational unit) come from
+     * {@code details}, which the caller resolved from CP reference data, and the break time is
+     * computed for the hearing date; the other residual metadata is still copied from the latest
+     * active session at the court centre. Empty only when {@code details} is unresolved, the centre
+     * has no session to copy from and the request carries no ouCode (SPRDT-1283).
      */
-    Optional<CrownFallbackSearchResult> createCrownFallbackSession(CrownFallbackRequest request);
+    Optional<CrownFallbackSearchResult> createCrownFallbackSession(CrownFallbackRequest request,
+                                                                   CrownFallbackSessionDetails details);
 
     /**
      * Crown-only fallback search — strict on centre + date, relaxed on businessType/court_session

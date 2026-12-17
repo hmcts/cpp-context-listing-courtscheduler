@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static uk.gov.moj.cpp.courtscheduler.common.service.ReferenceDataCache.ROTA_BUSINESS_TYPES_CACHE_KEY;
@@ -69,6 +70,8 @@ class ReferenceDataCacheTest {
 
     private static final String BUSINESS_TYPE_CODE = "DVLA";
     private static final String COURT_ROOM_ID = randomUUID().toString();
+    private static final String COURT_CENTRE_ID = "0b3f7c5e-6a1d-3c42-9e8b-2d4f6a8c0e11";
+    private static final String OTHER_COURT_CENTRE_ID = "5d9e1a3c-7b2f-3e64-8c0a-4f6b8d0e2a33";
     private static final Integer LOCATION_ID = 77;
     private static final Integer VENUE_ID = 23_917;
     private static final String VENUE_NAME = "Court 8";
@@ -472,6 +475,50 @@ class ReferenceDataCacheTest {
         final Optional<CourtRoom> courtRoomForCentreB = referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(COURT_ROOM_ID, centreB);
         assertTrue(courtRoomForCentreB.isPresent());
         assertEquals(centreB, courtRoomForCentreB.get().getOucodeUUID());
+    }
+
+    @Test
+    void shouldReturnLowestNumberedCpCourtRoomOfCourtCentreAsItsFirstCourtRoom() {
+        // "Courtroom 01 (Hilton)" sorts before "Crown Court 3-1" by name; the reference-data room
+        // number decides, whatever the order reference data lists the rooms in
+        when(referenceDataService.getCpCourtRooms()).thenReturn(List.of(
+                new CourtRoom().id("hilton").courtroomName("Courtroom 01 (Hilton)").cppCourtRoomId(3990).oucodeUUID(COURT_CENTRE_ID),
+                new CourtRoom().id("other-centre").courtroomName("Courtroom 01").cppCourtRoomId(1).oucodeUUID(OTHER_COURT_CENTRE_ID),
+                new CourtRoom().id("three-two").courtroomName("Crown Court 3-2").cppCourtRoomId(1424).oucodeUUID(COURT_CENTRE_ID),
+                new CourtRoom().id("three-one").courtroomName("Crown Court 3-1").cppCourtRoomId(1423).oucodeUUID(COURT_CENTRE_ID)));
+
+        final Optional<CourtRoom> first = referenceDataCache.getFirstCpCourtRoomByCourtCentreId(COURT_CENTRE_ID);
+
+        assertTrue(first.isPresent());
+        assertEquals("three-one", first.get().getId());
+    }
+
+    @Test
+    void shouldSkipCpCourtRoomsWithoutIdOrNumberWhenFindingFirstCourtRoomOfCourtCentre() {
+        when(referenceDataService.getCpCourtRooms()).thenReturn(List.of(
+                new CourtRoom().courtroomName("no id").cppCourtRoomId(1).oucodeUUID(COURT_CENTRE_ID),
+                new CourtRoom().id("no-number").courtroomName("no number").oucodeUUID(COURT_CENTRE_ID),
+                new CourtRoom().id("usable").courtroomName("Courtroom 07").cppCourtRoomId(778).oucodeUUID(COURT_CENTRE_ID)));
+
+        final Optional<CourtRoom> first = referenceDataCache.getFirstCpCourtRoomByCourtCentreId(COURT_CENTRE_ID);
+
+        assertTrue(first.isPresent());
+        assertEquals("usable", first.get().getId());
+    }
+
+    @Test
+    void shouldReturnNoFirstCourtRoomWhenCourtCentreHasNoCpCourtRoom() {
+        when(referenceDataService.getCpCourtRooms()).thenReturn(List.of(
+                new CourtRoom().id("elsewhere").cppCourtRoomId(1).oucodeUUID(OTHER_COURT_CENTRE_ID)));
+
+        assertTrue(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(COURT_CENTRE_ID).isEmpty());
+    }
+
+    @Test
+    void shouldReturnNoFirstCourtRoomWithoutReadingReferenceDataWhenCourtCentreIdIsNull() {
+        assertTrue(referenceDataCache.getFirstCpCourtRoomByCourtCentreId(null).isEmpty());
+
+        verifyNoInteractions(referenceDataService);
     }
 
     @Test
