@@ -7,6 +7,8 @@ import static uk.gov.moj.cpp.platform.test.data.utils.FileUtil.getPayload;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
+import jakarta.json.Json;
+import jakarta.json.JsonArrayBuilder;
 import org.apache.http.HttpHeaders;
 
 import java.util.LinkedHashMap;
@@ -185,33 +187,30 @@ public class StubUtil {
                         Map.Entry::getKey,
                         LinkedHashMap::new,
                         Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
-        final StringBuilder sb = new StringBuilder(pairs.size() * 160 + 20);
-        sb.append("{\"organisationunits\":[");
-        boolean firstOu = true;
-        for (final Map.Entry<String, List<String>> entry : byCentre.entrySet()) {
-            if (!firstOu) {
-                sb.append(',');
-            }
-            sb.append("{\"id\":\"").append(entry.getKey()).append("\",\"oucode\":\"STUB00\",\"courtrooms\":[");
-            boolean firstRoom = true;
-            for (final String roomId : entry.getValue()) {
-                if (!firstRoom) {
-                    sb.append(',');
-                }
-                sb.append("{\"id\":\"").append(roomId)
-                  .append("\",\"courtroomId\":1,\"courtroomName\":\"Stub Room\",\"venueName\":\"Stub Court\",\"venueId\":1}");
-                firstRoom = false;
-            }
-            sb.append("]}");
-            firstOu = false;
-        }
-        sb.append("]}");
+        final JsonArrayBuilder ouArray = Json.createArrayBuilder();
+        byCentre.forEach((centreId, roomIds) -> {
+            final JsonArrayBuilder roomArray = Json.createArrayBuilder();
+            roomIds.forEach(roomId -> roomArray.add(Json.createObjectBuilder()
+                    .add("id", roomId)
+                    .add("courtroomId", 1)
+                    .add("courtroomName", "Stub Room")
+                    .add("venueName", "Stub Court")
+                    .add("venueId", 1)));
+            ouArray.add(Json.createObjectBuilder()
+                    .add("id", centreId)
+                    .add("oucode", "STUB00")
+                    .add("courtrooms", roomArray));
+        });
+        final String body = Json.createObjectBuilder()
+                .add("organisationunits", ouArray)
+                .build()
+                .toString();
         CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(QUERY_RELATIVE_URL_CP_COURTROOMS))
                 .atPriority(1)
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader(HttpHeaders.CONTENT_TYPE, CP_COURTROOMS_QUERY_MEDIA_TYPE)
-                        .withBody(sb.toString())));
+                        .withBody(body)));
     }
 
     public static StubMapping stubGetUserDetails(final String userId, final String organisationId, final String fileName) {

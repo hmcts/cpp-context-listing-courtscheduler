@@ -4,6 +4,7 @@ import static jakarta.json.Json.createReader;
 import static jakarta.ws.rs.core.Response.Status.OK;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils.LONDON_ZONE;
 import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomAtCentre;
@@ -486,6 +487,62 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat("row carries the SESSION start, not the out-of-window user time",
                 java.sql.Timestamp.from(booked.get(0).getHearingStartTime()).toLocalDateTime(),
                 is(java.sql.Timestamp.from(seededSessionStart).toLocalDateTime()));
+    }
+
+    // ─── SPRDT-1673: COURTROOM_NOT_FOUND rejection path ─────────────────────────
+
+    @Test
+    void shouldReturn422CourtroomNotFoundWhenRoomDoesNotBelongToRequestedCentre() {
+        // Directly reproduces the SPRDT-1673 bug: before the fix the system would create a FINAL
+        // session at centreId carrying the foreign roomId and answer 202. The fix must refuse
+        // before any write occurs and answer 422 {"errorCode":"COURTROOM_NOT_FOUND"}.
+        final String centreId = UUID.randomUUID().toString();
+        final String otherCentreId = UUID.randomUUID().toString();
+        final String foreignRoomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate date = LocalDate.now().plusDays(14);
+
+        // foreignRoomId belongs to otherCentreId — not to centreId
+        stubCpCourtRoomAtCentre(otherCentreId, foreignRoomId);
+
+        final Response response = callFallback(hearingId, centreId, foreignRoomId, date, 10, CROWN_FB_LIST_2);
+
+        assertThat(response.getStatus(), is(422));
+        final JsonObject error = parse(body(response));
+        assertThat(error.getString("errorCode"), is("COURTROOM_NOT_FOUND"));
+        assertThat("no session must be created at the named court", databaseReader.courtSchedules(), is(empty()));
+        assertThat("no allocation must be written", databaseReader.allocatedListings(), is(empty()));
+    }
+
+    @Test
+    void shouldReturn422CourtroomNotFoundAndPreserveAllocationWhenRoomBelongsToDifferentCentre() throws Exception {
+        // Update path: hearing already has a valid booking at centreId/roomA. An update that keeps
+        // centreId but switches to foreignRoomId (which does not belong to centreId) must be refused
+        // with 422 COURTROOM_NOT_FOUND and leave the existing allocation untouched.
+        final String centreId = UUID.randomUUID().toString();
+        final String roomA = UUID.randomUUID().toString();
+        final String foreignRoomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate day1 = LocalDate.now().plusDays(14);
+        final LocalDate day2 = day1.plusDays(1);
+
+        final String session1 = seedSession(day1, roomA, "CR", centreId, C01_CY00, false, false, 360);
+        // centreId has roomA only — foreignRoomId is not registered under it
+        stubCpCourtRoomAtCentre(centreId, roomA);
+
+        final Response first = callFallback(hearingId, centreId, roomA, day1, 100, CROWN_FB_LIST_2);
+        assertThat(first.getStatus(), is(OK.getStatusCode()));
+
+        final Response rejected = callFallback(hearingId, centreId, foreignRoomId, day2, 100, "CROWN_FB_UPDATE");
+
+        assertThat(rejected.getStatus(), is(422));
+        assertThat(parse(body(rejected)).getString("errorCode"), is("COURTROOM_NOT_FOUND"));
+
+        final List<AllocatedListing> rows = databaseReader.allocatedListings().stream()
+                .filter(al -> hearingId.equals(al.getHearingId()))
+                .collect(Collectors.toList());
+        assertThat("existing allocation must be preserved", rows.size(), is(1));
+        assertThat("hearing must stay on its original session", rows.get(0).getCourtScheduleId(), is(session1));
     }
 
     // NOTE: allocated_listings.source IT coverage intentionally omitted.
