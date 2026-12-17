@@ -473,7 +473,8 @@ protocols: [ HTTP, HTTPS ]
           block (same start date, different end date) — NO_AVAILABILITY (with unavailableDates) or
           INVALID_DATE_RANGE from the in-place extend/shrink. A resize keeps every untouched day's
           session and courtroom; only the tail days are booked (into the request's courtRoomId when
-          supplied) or released.
+          supplied) or released. COURTROOM_NOT_FOUND when the courtRoomId supplied does not belong
+          to the named courtCentreId according to reference data; nothing is written.
 
 /unconfirmedBooking:
   post:

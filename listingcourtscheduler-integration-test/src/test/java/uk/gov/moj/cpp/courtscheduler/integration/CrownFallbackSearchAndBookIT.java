@@ -4,8 +4,11 @@ import static jakarta.json.Json.createReader;
 import static jakarta.ws.rs.core.Response.Status.OK;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils.LONDON_ZONE;
+import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomAtCentre;
+import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomsAtCentres;
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
@@ -15,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -46,6 +50,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
     private static final String C01_CY00 = "C01CY00";
     private static final String C99_XX00 = "C99XX00";
     private static final String CROWN_FB_LIST_2 = "CROWN_FB_LIST";
+    private static final String CROWN_FB_UPDATE = "CROWN_FB_UPDATE";
     private static final String COURT_CENTRE_ID = "courtCentreId";
     private static final String COURT_ROOM_ID = "courtRoomId";
     private static final String COURT_SCHEDULE_ID = "courtScheduleId";
@@ -65,6 +70,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final LocalDate date = LocalDate.now().plusDays(14);
 
         final String sessionId = seedSession(date, roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         final Response response = callFallback(hearingId, centreId, roomId, date, 10, CROWN_FB_LIST_2);
 
@@ -120,6 +126,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final LocalDate date = LocalDate.now().plusDays(14);
 
         final String sessionId = seedSession(date, roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         final Response first = callFallback(hearingId, centreId, roomId, date, 10, CROWN_FB_LIST_2);
         assertThat(first.getStatus(), is(OK.getStatusCode()));
@@ -153,12 +160,13 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
 
         final String session1 = seedSession(day1, roomA, "CR", centreId, C01_CY00, false, false, 360);
         final String session2 = seedSession(day2, roomB, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomsAtCentres(List.of(Map.entry(centreId, roomA), Map.entry(centreId, roomB)));
 
         final Response first = callFallback(hearingId, centreId, roomA, day1, 100, CROWN_FB_LIST_2);
         assertThat(first.getStatus(), is(OK.getStatusCode()));
         assertThat(parse(body(first)).getString(COURT_SCHEDULE_ID), is(session1));
 
-        final Response moved = callFallback(hearingId, centreId, roomB, day2, 100, "CROWN_FB_UPDATE");
+        final Response moved = callFallback(hearingId, centreId, roomB, day2, 100, CROWN_FB_UPDATE);
         assertThat(moved.getStatus(), is(OK.getStatusCode()));
         final JsonObject movedBody = parse(body(moved));
         assertThat(movedBody.getString(COURT_SCHEDULE_ID), is(session2));
@@ -179,7 +187,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat("new session charged once",
                 databaseReader.courtScheduleById(session2).getAvailableDuration(), is(260));
 
-        final Response replay = callFallback(hearingId, centreId, roomB, day2, 100, "CROWN_FB_UPDATE");
+        final Response replay = callFallback(hearingId, centreId, roomB, day2, 100, CROWN_FB_UPDATE);
         assertThat(replay.getStatus(), is(OK.getStatusCode()));
         final JsonObject replayBody = parse(body(replay));
         assertThat("replay is idempotent", replayBody.getString(COURT_SCHEDULE_ID), is(session2));
@@ -205,11 +213,15 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final LocalDate day2 = day1.plusDays(1);
 
         final String session1 = seedSession(day1, roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomAtCentre(centreId, roomId);
         final Response first = callFallback(hearingId, centreId, roomId, day1, 100, CROWN_FB_LIST_2);
         assertThat(first.getStatus(), is(OK.getStatusCode()));
 
         final String emptyCentreId = UUID.randomUUID().toString();
-        final Response rejected = callFallback(hearingId, emptyCentreId, roomId, day2, 100, "CROWN_FB_UPDATE");
+        // Register roomId as valid for emptyCentreId too so the COURTROOM_NOT_FOUND check passes;
+        // the 422 NO_AVAILABILITY then fires because emptyCentreId has no sessions.
+        stubCpCourtRoomsAtCentres(List.of(Map.entry(centreId, roomId), Map.entry(emptyCentreId, roomId)));
+        final Response rejected = callFallback(hearingId, emptyCentreId, roomId, day2, 100, CROWN_FB_UPDATE);
 
         assertThat(rejected.getStatus(), is(422));
         final JsonObject error = parse(body(rejected));
@@ -235,6 +247,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final LocalDate date = LocalDate.now().plusDays(14);
 
         final String id = seedSession(date, roomId, "UNUSUAL_BT", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         final Response response = callFallback(hearingId, centreId, roomId, date, 10, "CROWN_FB_ADJOURN");
 
@@ -256,6 +269,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final LocalDate date = LocalDate.now().plusDays(14);
 
         final String sessionId = seedSession(date, roomId, "CR", centreId, C01_CY00, false, false, 5);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         final Response response = callFallback(hearingId, centreId, roomId, date, 10, CROWN_FB_LIST_2);
 
@@ -277,6 +291,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         // Template session at the same centre+room but on a different date: the target date has no
         // session, so the engine must create one, copying only residual metadata from this template.
         seedSession(date.plusDays(7), roomId, "CR", centreId, C01_CY00, false, false, 300);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         // An afternoon hearing time: the created session must still end at 17:00 (SPRDT-1324), not
         // at start + the 360-minute capacity, which would have put it at 18:30. 17:00 is a
@@ -355,6 +370,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final String hearingTime = date + "T11:30:00Z";
 
         // deliberately NO seeded session anywhere at this centre
+        stubCpCourtRoomAtCentre(centreId, roomId);
         final Response response = postCommand(HEARINGS + hearingId, ACCEPT, SYSTEM_USER_ID,
                 Json.createObjectBuilder()
                         .add(COURT_CENTRE_ID, centreId)
@@ -446,6 +462,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         // seeded session runs 10:00-17:00; the hearing asks for 23:00 — far enough outside the
         // window that no test-JVM-vs-app timezone offset can pull it back inside
         final String sessionId = seedSession(date, roomId, "CR", centreId, C01_CY00, false, false, 360);
+        stubCpCourtRoomAtCentre(centreId, roomId);
 
         final Response response = postCommand(HEARINGS + hearingId, ACCEPT, SYSTEM_USER_ID,
                 Json.createObjectBuilder()
@@ -471,6 +488,62 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat("row carries the SESSION start, not the out-of-window user time",
                 java.sql.Timestamp.from(booked.get(0).getHearingStartTime()).toLocalDateTime(),
                 is(java.sql.Timestamp.from(seededSessionStart).toLocalDateTime()));
+    }
+
+    // ─── SPRDT-1673: COURTROOM_NOT_FOUND rejection path ─────────────────────────
+
+    @Test
+    void shouldReturn422CourtroomNotFoundWhenRoomDoesNotBelongToRequestedCentre() {
+        // Directly reproduces the SPRDT-1673 bug: before the fix the system would create a FINAL
+        // session at centreId carrying the foreign roomId and answer 202. The fix must refuse
+        // before any write occurs and answer 422 {"errorCode":"COURTROOM_NOT_FOUND"}.
+        final String centreId = UUID.randomUUID().toString();
+        final String otherCentreId = UUID.randomUUID().toString();
+        final String foreignRoomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate date = LocalDate.now().plusDays(14);
+
+        // foreignRoomId belongs to otherCentreId — not to centreId
+        stubCpCourtRoomAtCentre(otherCentreId, foreignRoomId);
+
+        final Response response = callFallback(hearingId, centreId, foreignRoomId, date, 10, CROWN_FB_LIST_2);
+
+        assertThat(response.getStatus(), is(422));
+        final JsonObject error = parse(body(response));
+        assertThat(error.getString("errorCode"), is("COURTROOM_NOT_FOUND"));
+        assertThat("no session must be created at the named court", databaseReader.courtSchedules(), is(empty()));
+        assertThat("no allocation must be written", databaseReader.allocatedListings(), is(empty()));
+    }
+
+    @Test
+    void shouldReturn422CourtroomNotFoundAndPreserveAllocationWhenRoomBelongsToDifferentCentre() throws Exception {
+        // Update path: hearing already has a valid booking at centreId/roomA. An update that keeps
+        // centreId but switches to foreignRoomId (which does not belong to centreId) must be refused
+        // with 422 COURTROOM_NOT_FOUND and leave the existing allocation untouched.
+        final String centreId = UUID.randomUUID().toString();
+        final String roomA = UUID.randomUUID().toString();
+        final String foreignRoomId = UUID.randomUUID().toString();
+        final String hearingId = UUID.randomUUID().toString();
+        final LocalDate day1 = LocalDate.now().plusDays(14);
+        final LocalDate day2 = day1.plusDays(1);
+
+        final String session1 = seedSession(day1, roomA, "CR", centreId, C01_CY00, false, false, 360);
+        // centreId has roomA only — foreignRoomId is not registered under it
+        stubCpCourtRoomAtCentre(centreId, roomA);
+
+        final Response first = callFallback(hearingId, centreId, roomA, day1, 100, CROWN_FB_LIST_2);
+        assertThat(first.getStatus(), is(OK.getStatusCode()));
+
+        final Response rejected = callFallback(hearingId, centreId, foreignRoomId, day2, 100, CROWN_FB_UPDATE);
+
+        assertThat(rejected.getStatus(), is(422));
+        assertThat(parse(body(rejected)).getString("errorCode"), is("COURTROOM_NOT_FOUND"));
+
+        final List<AllocatedListing> rows = databaseReader.allocatedListings().stream()
+                .filter(al -> hearingId.equals(al.getHearingId()))
+                .collect(Collectors.toList());
+        assertThat("existing allocation must be preserved", rows.size(), is(1));
+        assertThat("hearing must stay on its original session", rows.get(0).getCourtScheduleId(), is(session1));
     }
 
     // NOTE: allocated_listings.source IT coverage intentionally omitted.
