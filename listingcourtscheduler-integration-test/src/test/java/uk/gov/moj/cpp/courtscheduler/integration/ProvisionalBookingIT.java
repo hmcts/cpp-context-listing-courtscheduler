@@ -16,6 +16,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static uk.gov.moj.cpp.courtscheduler.integration.utils.RestPoller.poll;
 import static uk.gov.moj.cpp.platform.test.data.utils.FileUtil.getPayload;
 
+import uk.gov.moj.cpp.courtscheduler.integration.utils.DatabaseSeeder;
 import uk.gov.moj.cpp.courtscheduler.integration.utils.RequestParams;
 import uk.gov.moj.cpp.courtscheduler.integration.utils.ResponseData;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
@@ -24,12 +25,17 @@ import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciary;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtScheduleJudiciaryKey;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import jakarta.ws.rs.core.Response;
 
@@ -44,6 +50,8 @@ class ProvisionalBookingIT extends AbstractIT {
     private static final String APPLICATION_VND_COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON = "application/vnd.courtscheduler.create.unconfirmed.booking+json";
     private static final String BOOKINGID = "bookingId";
     private static final String BOOKINGIDS = "{\"bookingIds\":[\"";
+    private static final String CLOSE_BOOKINGIDS = "\"]}";
+    private static final String STATUS = "status";
 
     private static final String RELATIVE_PATH = "/unconfirmedBooking";
 
@@ -331,6 +339,61 @@ class ProvisionalBookingIT extends AbstractIT {
     }
 
     /**
+     * LPT-2752: a booking picked before reserve-a-slot has only a provisional_booking row - no hold,
+     * no booking log. It answers LEGACY, safe to share, with or without reserveIfExpired (the share
+     * check always sends it), and nothing is re-booked. It keeps answering LEGACY once the rota
+     * clean-up has deleted its session: the row is looked up without loading that session.
+     */
+    @Test
+    void shouldReportABookingPickedBeforeReserveASlotAsLegacyAndSafeToShare() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+        final String bookingId = UUID.randomUUID().toString();
+        insertLegacyBooking(bookingId, courtScheduleId);
+
+        assertThat(bookingStatusOf(bookingId), is("LEGACY"));
+        final JSONObject checkedAtShare = bookingStatusReservingIfExpired(bookingId);
+        assertThat(checkedAtShare.getString(STATUS), is("LEGACY"));
+        assertThat(checkedAtShare.getBoolean("safeToShare"), is(true));
+        assertThat("a legacy booking is not re-booked", reservationsForBookingId(bookingId), hasSize(0));
+        assertThat(availableSlots(courtScheduleId), is(5));
+
+        deleteSession(courtScheduleId);
+
+        assertThat(bookingStatusReservingIfExpired(bookingId).getString(STATUS), is("LEGACY"));
+        assertThat("no provisional_booking row, nothing logged: still NOT_FOUND",
+                bookingStatusOf(UUID.randomUUID().toString()), is("NOT_FOUND"));
+    }
+
+    private void insertLegacyBooking(final String bookingId, final String courtScheduleId) throws SQLException {
+        try (Connection connection = databaseSeeder.getNewConnection();
+             PreparedStatement statement = connection.prepareStatement(DatabaseSeeder.INSERT_PROVISIONAL_SLOTS_QRY)) {
+            statement.setString(1, bookingId);
+            statement.setString(2, courtScheduleId);
+            statement.setTimestamp(3, Timestamp.from(Instant.now()));
+            statement.executeUpdate();
+        }
+    }
+
+    private void deleteSession(final String courtScheduleId) throws SQLException {
+        try (Connection connection = databaseSeeder.getNewConnection();
+             PreparedStatement statement = connection.prepareStatement("DELETE FROM court_schedule WHERE id = ?")) {
+            statement.setString(1, courtScheduleId);
+            statement.executeUpdate();
+        }
+    }
+
+    /** {@code POST /unconfirmedBooking/status} as the share check sends it: with {@code reserveIfExpired}. */
+    private JSONObject bookingStatusReservingIfExpired(final String bookingId) {
+        final Response response = postCommand("/unconfirmedBooking/status",
+                "application/vnd.courtscheduler.query.booking.status+json", SYSTEM_USER_ID,
+                BOOKINGIDS + bookingId + "\"],\"reserveIfExpired\":true}");
+        final String body = response.readEntity(String.class);
+        assertThat("booking-status query must succeed: " + body, response.getStatus(), is(OK.getStatusCode()));
+        return new JSONObject(body).getJSONArray("bookings").getJSONObject(0);
+    }
+
+    /**
      * {@code POST /unconfirmedBooking/release} gives back a booking's unconfirmed hold and nothing
      * else. The confirmed row seeded under the SAME booking id is the point of the test: it stands
      * for a listing that grew from this booking, and a release keyed on booking_id alone - or one
@@ -350,7 +413,7 @@ class ProvisionalBookingIT extends AbstractIT {
         final String confirmedRowId = UUID.randomUUID().toString();
         databaseSeeder.insertAllocatedListing(confirmedListing(confirmedRowId, bookingId, confirmedSessionId));
 
-        final Response response = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + bookingId + "\"]}");
+        final Response response = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + bookingId + CLOSE_BOOKINGIDS);
         assertThat("release must be accepted: " + response.readEntity(String.class),
                 response.getStatus(), is(ACCEPTED.getStatusCode()));
 
@@ -364,7 +427,7 @@ class ProvisionalBookingIT extends AbstractIT {
         assertThat("the confirmed listing must still take its slot",
                 availableSlots(confirmedSessionId), is(4));
 
-        final Response again = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + UUID.randomUUID() + "\"]}");
+        final Response again = releaseBookings(BOOKINGIDS + bookingId + "\",\"" + UUID.randomUUID() + CLOSE_BOOKINGIDS);
         assertThat("a repeat, with an unknown id, is a no-op", again.getStatus(), is(ACCEPTED.getStatusCode()));
         assertThat(availableSlots(heldSessionId), is(5));
         assertThat(databaseReader.allocatedListings().stream().filter(row -> confirmedRowId.equals(row.getId())).toList(),
@@ -382,6 +445,157 @@ class ProvisionalBookingIT extends AbstractIT {
 
         assertThat(response.getStatus(), is(BAD_REQUEST.getStatusCode()));
         assertThat("nothing is released when the request is refused", availableSlots(courtScheduleId), is(4));
+    }
+
+    /**
+     * LPT-2611: the pre-share check ({@code reserveIfExpired}) re-books an expired hold only into
+     * room the session still has. With the session full the re-book is refused: the booking stays
+     * EXPIRED and not safe to share, so hearing refuses the share and the clerk must pick another
+     * session (LPT-2752 reopens an approved amendment for that). Nothing is taken over capacity.
+     * Once a slot frees, the same check re-books it, which proves it was the capacity that refused.
+     *
+     * <p>The pick must carry the session's own date: the fixture's 2020 start time would be refused
+     * as a session that has already happened, whatever the capacity.
+     */
+    @Test
+    void shouldNotRebookAnExpiredHoldIntoAFullSession() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        final CourtSchedule session = bookableCourtSchedule(courtScheduleId);
+        session.setIsOverbookingAllowed(false);
+        databaseSeeder.insertCourtSchedule(session);
+
+        final String bookingId = reserveOneSessionOnItsDate(session);
+        expireAndPurge(bookingId);
+        assertThat(bookingStatusOf(bookingId), is("EXPIRED"));
+        assertThat("the purge must give the slot back", availableSlots(courtScheduleId), is(5));
+
+        final List<String> otherBookings = IntStream.range(0, 5)
+                .mapToObj(i -> reserveOneSessionOnItsDate(session))
+                .toList();
+        assertThat("the session must be full", availableSlots(courtScheduleId), is(0));
+
+        final JSONObject refused = bookingStatusReservingIfExpired(bookingId);
+        assertThat(refused.getString(STATUS), is("EXPIRED"));
+        assertThat(refused.getBoolean("safeToShare"), is(false));
+        assertThat("nothing may be held for it", reservationsForBookingId(bookingId), hasSize(0));
+        assertThat("no slot may be taken over capacity", availableSlots(courtScheduleId), is(0));
+
+        final Response released = releaseBookings(BOOKINGIDS + otherBookings.get(0) + CLOSE_BOOKINGIDS);
+        assertThat(released.getStatus(), is(ACCEPTED.getStatusCode()));
+        assertThat(availableSlots(courtScheduleId), is(1));
+
+        final JSONObject rebooked = bookingStatusReservingIfExpired(bookingId);
+        assertThat(rebooked.getString(STATUS), is("REBOOKED"));
+        assertThat(rebooked.getBoolean("safeToShare"), is(true));
+        assertThat("re-booked under the same booking id", reservationsForBookingId(bookingId), hasSize(1));
+        assertThat(availableSlots(courtScheduleId), is(0));
+    }
+
+    /**
+     * POST /unconfirmedBooking/bulk: each booking stands alone. One whose session does not exist
+     * fails, with its reason, and takes nothing; one that was released cannot be reused; the good
+     * one is still reserved under exactly the id sent, its slot taken. Only failures come back.
+     */
+    @Test
+    void shouldReserveEachBulkBookingOnItsOwnAndReportOnlyTheFailures() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+        final String goodBookingId = UUID.randomUUID().toString();
+        final String noSessionBookingId = UUID.randomUUID().toString();
+        final String releasedBookingId = reserveOneSession(courtScheduleId);
+        assertThat(releaseBookings(BOOKINGIDS + releasedBookingId + CLOSE_BOOKINGIDS).getStatus(), is(ACCEPTED.getStatusCode()));
+        assertThat(availableSlots(courtScheduleId), is(5));
+
+        final Response response = bulkBook(bulkPayload(Map.of(
+                goodBookingId, courtScheduleId,
+                noSessionBookingId, UUID.randomUUID().toString(),
+                releasedBookingId, courtScheduleId)));
+
+        final String body = response.readEntity(String.class);
+        assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+        final Map<String, String> failures = failuresOf(body);
+        assertThat(body, failures.keySet(), is(java.util.Set.of(noSessionBookingId, releasedBookingId)));
+        assertThat(failures.get(noSessionBookingId), org.hamcrest.Matchers.containsString("No session found"));
+        assertThat(failures.get(releasedBookingId), org.hamcrest.Matchers.containsString("cannot be reused"));
+
+        assertThat("reserved under exactly the id sent", reservationsForBookingId(goodBookingId), hasSize(1));
+        assertThat(reservationsForBookingId(noSessionBookingId), hasSize(0));
+        assertThat(reservationsForBookingId(releasedBookingId), hasSize(0));
+        assertThat("only the good booking takes a slot", availableSlots(courtScheduleId), is(4));
+    }
+
+    @Test
+    void shouldAnswerABulkRequestWhereEverythingSucceedsWithAnEmptyFailedBookings() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+
+        final Response response = bulkBook(bulkPayload(Map.of(
+                UUID.randomUUID().toString(), courtScheduleId,
+                UUID.randomUUID().toString(), courtScheduleId)));
+
+        final String body = response.readEntity(String.class);
+        assertThat(body, response.getStatus(), is(OK.getStatusCode()));
+        assertThat(body, failuresOf(body).isEmpty(), is(true));
+        assertThat(availableSlots(courtScheduleId), is(3));
+    }
+
+    @Test
+    void shouldRefuseABulkRequestWithARepeatedBookingId() throws Exception {
+        final String courtScheduleId = UUID.randomUUID().toString();
+        databaseSeeder.insertCourtSchedule(bookableCourtSchedule(courtScheduleId));
+        final String bookingId = UUID.randomUUID().toString();
+        final String slots = "\"provisionalSlots\":[{\"courtScheduleId\":\"" + courtScheduleId
+                + "\",\"hearingStartTime\":\"2020-01-01T11:00:00.000Z\",\"duration\":60}]";
+        final String booking = "{\"bookingId\":\"" + bookingId + "\"," + slots + "}";
+
+        final Response response = bulkBook("{\"bookings\":[" + booking + "," + booking + "]}");
+
+        assertThat(response.getStatus(), is(BAD_REQUEST.getStatusCode()));
+        assertThat("nothing is reserved when the request is refused", availableSlots(courtScheduleId), is(5));
+    }
+
+    private Response bulkBook(final String payload) {
+        return postCommand(RELATIVE_PATH + "/bulk",
+                "application/vnd.courtscheduler.create.bulk.unconfirmed.bookings+json", SYSTEM_USER_ID, payload);
+    }
+
+    /** One booking per entry: bookingId to the one session it picks, with the fixture's slot shape. */
+    private static String bulkPayload(final Map<String, String> sessionByBookingId) {
+        final org.json.JSONArray bookings = new org.json.JSONArray();
+        sessionByBookingId.forEach((bookingId, courtScheduleId) -> bookings.put(
+                new JSONObject(getPayload(COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON)
+                        .replace(COURTSCHEDULER_ID_PLACEHOLDER, courtScheduleId))
+                        .put(BOOKINGID, bookingId)));
+        return new JSONObject().put("bookings", bookings).toString();
+    }
+
+    private static Map<String, String> failuresOf(final String body) {
+        final org.json.JSONArray failed = new JSONObject(body).getJSONArray("failedBookings");
+        final Map<String, String> failures = new java.util.HashMap<>();
+        for (int i = 0; i < failed.length(); i++) {
+            failures.put(failed.getJSONObject(i).getString(BOOKINGID), failed.getJSONObject(i).getString("error"));
+        }
+        return failures;
+    }
+
+    /** A first pick of {@code session} at 10:00 on its own date, so that a re-book of it is not refused as past. */
+    private String reserveOneSessionOnItsDate(final CourtSchedule session) {
+        final JSONObject payload = new JSONObject(getPayload(COURTSCHEDULER_CREATE_UNCONFIRMED_BOOKING_JSON)
+                .replace(COURTSCHEDULER_ID_PLACEHOLDER, session.getCourtScheduleId()));
+        payload.getJSONArray("provisionalSlots").getJSONObject(0)
+                .put("hearingStartTime", session.getSessionDate() + "T10:00:00.000Z");
+        return postReserveOneSession(payload.toString());
+    }
+
+    /** Ages the booking's hold past its expiry and runs the nightly purge, which logs it EXPIRED. */
+    private void expireAndPurge(final String bookingId) throws SQLException {
+        final List<AllocatedListing> held = reservationsForBookingId(bookingId);
+        assertThat(held, hasSize(1));
+        databaseSeeder.updateAllocatedListingExpiresAt(held.get(0).getId(), LocalDate.now().minusDays(1));
+        final Response purged = postCommand("/sessions",
+                "application/vnd.courtscheduler.purge-expired-reserved-sessions+json", SYSTEM_USER_ID, "{}");
+        assertThat(purged.getStatus(), is(ACCEPTED.getStatusCode()));
+        assertThat("the purge must remove the hold", reservationsForBookingId(bookingId), hasSize(0));
     }
 
     private Response releaseBookings(final String payload) {
@@ -542,10 +756,10 @@ class ProvisionalBookingIT extends AbstractIT {
     private String bookingStatusOf(final String bookingId) {
         final Response response = postCommand("/unconfirmedBooking/status",
                 "application/vnd.courtscheduler.query.booking.status+json", SYSTEM_USER_ID,
-                BOOKINGIDS + bookingId + "\"]}");
+                BOOKINGIDS + bookingId + CLOSE_BOOKINGIDS);
         final String body = response.readEntity(String.class);
         assertThat("booking-status query must succeed: " + body, response.getStatus(), is(OK.getStatusCode()));
-        return new JSONObject(body).getJSONArray("bookings").getJSONObject(0).getString("status");
+        return new JSONObject(body).getJSONArray("bookings").getJSONObject(0).getString(STATUS);
     }
 
 }

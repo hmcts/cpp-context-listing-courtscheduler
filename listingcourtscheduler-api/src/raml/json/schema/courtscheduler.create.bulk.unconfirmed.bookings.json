@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "bookings": {
+      "description": "The bookings to reserve. Each is reserved in its own transaction, all or nothing within the booking, under exactly the bookingId given. bookingIds must be unique within the request.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "description": "The id to reserve this booking under. Required: the response names only the bookings that failed, so the caller must already hold every id. May be a new id, or one that still holds only unconfirmed holds (a re-pick). An id that is confirmed, or whose holds were released or expired, fails.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "provisionalSlots": {
+            "description": "Validated per booking: an empty list, or a slot without courtScheduleId, fails that booking only.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "courtScheduleId": {
+                  "type": "string"
+                },
+                "hearingStartTime": {
+                  "type": "string"
+                },
+                "duration": {
+                  "description": "Hearing duration in minutes. Required for duration-based sessions.",
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "bookingId"
+        ]
+      }
+    }
+  },
+  "required": [
+    "bookings"
+  ]
+}

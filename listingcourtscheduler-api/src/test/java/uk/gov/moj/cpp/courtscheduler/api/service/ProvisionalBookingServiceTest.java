@@ -12,11 +12,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import uk.gov.moj.cpp.courtscheduler.api.validator.ProvisionalBookingApiValidator;
+import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
+import uk.gov.moj.cpp.courtscheduler.exception.ConfirmedBookingExistsException;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingSlots;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalSlot;
 import uk.gov.moj.cpp.courtscheduler.exception.NoCapacityException;
@@ -54,8 +59,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ProvisionalBookingServiceTest {
     private static final String CS_1 = "cs-1";
+    private static final String CS_2 = "cs-2";
+    private static final String CS_3 = "cs-3";
     private static final String BOOKINGID = "bookingId";
     private static final String BK_1 = "bk-1";
+    private static final String BK_A = "bk-a";
+    private static final String BK_B = "bk-b";
+    private static final String BK_C = "bk-c";
     private static final String PROVISIONALSLOTS = "provisionalSlots";
     private static final String COURTSCHEDULEID = "courtScheduleId";
     private static final String LEGACY_BK = "legacy-bk";
@@ -72,6 +82,8 @@ class ProvisionalBookingServiceTest {
     private static final String BK_FULL = "bk-full";
     private static final String BK_RACE = "bk-race";
     private static final String BK_NPE = "bk-npe";
+    private static final String FAILED_BOOKINGS = "failedBookings";
+    private static final String ERROR = "error";
 
     private static final String JUDICIARIES = "judiciaries";
     private static final String IS_BENCH_CHAIRMAN = "isBenchChairman";
@@ -96,6 +108,9 @@ class ProvisionalBookingServiceTest {
     @Mock
     private BookingLogRepository bookingLogRepository;
 
+    @Mock
+    private ProvisionalBookingApiValidator provisionalBookingApiValidator;
+
     @Test
     @SuppressWarnings("unchecked")
     void shouldReserveEverySlotUnderOneBookingIdInASingleReservationCall() {
@@ -105,7 +120,7 @@ class ProvisionalBookingServiceTest {
         // booking must go to the reservation service in ONE list.
         when(reservationService.reserveAllUnderBooking(any(), anyList())).thenReturn("bk-used");
 
-        final JsonObject response = provisionalBookingService.bookProvisionalSlots(slots(CS_1, "cs-2", "cs-3"));
+        final JsonObject response = provisionalBookingService.bookProvisionalSlots(slots(CS_1, CS_2, CS_3));
 
         assertThat(response.getString(BOOKINGID), is("bk-used"));
 
@@ -113,8 +128,96 @@ class ProvisionalBookingServiceTest {
         verify(reservationService, times(1)).reserveAllUnderBooking(any(), captor.capture());
         assertThat(captor.getValue().size(), is(3));
         assertThat(captor.getValue().stream().map(ProvisionalSlot::getCourtScheduleId).toList(),
-                is(List.of(CS_1, "cs-2", "cs-3")));
+                is(List.of(CS_1, CS_2, CS_3)));
         verify(provisionalBookingRepository, never()).saveProvisionalBooking(any(), anyString(), any());
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /unconfirmedBooking/bulk: each booking on its own, only failures reported.
+    // -----------------------------------------------------------------------
+
+    @Test
+    void bulk_shouldReserveEveryBookingUnderItsOwnIdAndReportNoFailures() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking(BK_A, CS_1, CS_2), booking(BK_B, CS_3)));
+
+        assertThat(response.getJsonArray(FAILED_BOOKINGS).isEmpty(), is(true));
+        final ArgumentCaptor<List<ProvisionalSlot>> captor = ArgumentCaptor.forClass(List.class);
+        verify(reservationService).reserveAllUnderGivenBooking(eq(BK_A), captor.capture());
+        // A booking's slots go over in ONE call: slot by slot would release its own earlier slots.
+        assertThat(captor.getValue().size(), is(2));
+        verify(reservationService).reserveAllUnderGivenBooking(eq(BK_B), anyList());
+        verify(reservationService, never()).reserveAllUnderBooking(any(), anyList());
+    }
+
+    @Test
+    void bulk_shouldReportOnlyTheBookingThatFailed_andStillReserveTheOthers() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        // lenient: strict stubs would throw PotentialStubbingProblem for bk-a and bk-c, which the
+        // service - rightly - catches and reports as a failure.
+        lenient().doThrow(new NoCapacityException("Could not reserve sessions for booking bk-b: full"))
+                .when(reservationService).reserveAllUnderGivenBooking(eq(BK_B), anyList());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking(BK_A, CS_1), booking(BK_B, CS_2), booking(BK_C, CS_3)));
+
+        final JsonArray failed = response.getJsonArray(FAILED_BOOKINGS);
+        assertThat(failed.size(), is(1));
+        assertThat(failed.getJsonObject(0).getString(BOOKINGID), is(BK_B));
+        assertThat(failed.getJsonObject(0).getString(ERROR), is("Could not reserve sessions for booking bk-b: full"));
+        verify(reservationService).reserveAllUnderGivenBooking(eq(BK_A), anyList());
+        verify(reservationService).reserveAllUnderGivenBooking(eq(BK_C), anyList());
+    }
+
+    @Test
+    void bulk_shouldReportEveryBookingWithItsOwnReasonWhenAllFail() {
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        doThrow(new ConfirmedBookingExistsException("Booking bk-a already has a confirmed allocation"))
+                .when(reservationService).reserveAllUnderGivenBooking(eq(BK_A), anyList());
+        doThrow(new ValidationException(jakarta.json.Json.createObjectBuilder()
+                .add("errorMessage", "Booking bk-b was released or has expired").build()))
+                .when(reservationService).reserveAllUnderGivenBooking(eq(BK_B), anyList());
+        doThrow(new IllegalStateException())
+                .when(reservationService).reserveAllUnderGivenBooking(eq(BK_C), anyList());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(booking(BK_A, CS_1), booking(BK_B, CS_2), booking(BK_C, CS_3)));
+
+        final Map<String, String> errors = errorsByBookingId(response);
+        assertThat(errors.size(), is(3));
+        assertThat(errors.get(BK_A), is("Booking bk-a already has a confirmed allocation"));
+        // The reason alone, without ResponseStatusException's "400 BAD_REQUEST" prefix.
+        assertThat(errors.get(BK_B), is("Booking bk-b was released or has expired"));
+        // Never an empty reason, even for an exception without a message.
+        assertThat(errors.get(BK_C), is("IllegalStateException"));
+    }
+
+    @Test
+    void bulk_shouldFailAnInvalidBookingWithoutReservingIt() {
+        final ProvisionalBookingSlots invalid = booking("bk-bad");
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
+        when(provisionalBookingApiValidator.createProvisionalBookingValidation(invalid)).thenReturn(
+                jakarta.json.Json.createObjectBuilder().add("errorMessage", "provisionalSlots cannot be null").build());
+
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(
+                List.of(invalid, booking("bk-good", CS_1)));
+
+        assertThat(errorsByBookingId(response), is(Map.of("bk-bad", "provisionalSlots cannot be null")));
+        verify(reservationService, never()).reserveAllUnderGivenBooking(eq("bk-bad"), any());
+        verify(reservationService).reserveAllUnderGivenBooking(eq("bk-good"), anyList());
+    }
+
+    private ProvisionalBookingSlots booking(final String bookingId, final String... courtScheduleIds) {
+        final ProvisionalBookingSlots booking = slots(courtScheduleIds);
+        booking.setBookingId(bookingId);
+        return booking;
+    }
+
+    private static Map<String, String> errorsByBookingId(final JsonObject response) {
+        return response.getJsonArray(FAILED_BOOKINGS).getValuesAs(JsonObject.class).stream()
+                .collect(toMap(failed -> failed.getString(BOOKINGID), failed -> failed.getString(ERROR)));
     }
 
     /** POST /unconfirmedBooking/release: the release itself belongs to the reservation service. */
@@ -144,7 +247,7 @@ class ProvisionalBookingServiceTest {
         when(reservationService.reserveAllUnderBooking(any(), anyList())).thenThrow(new NoCapacityException("full"));
 
         assertThrows(NoCapacityException.class,
-                () -> provisionalBookingService.bookProvisionalSlots(slots(CS_1, "cs-2")));
+                () -> provisionalBookingService.bookProvisionalSlots(slots(CS_1, CS_2)));
     }
 
     /**
@@ -230,26 +333,45 @@ class ProvisionalBookingServiceTest {
     }
 
     /**
-     * Inverted along with the fallback it guarded: a legacy provisional_booking row no longer
-     * makes a booking safe to share.
-     *
-     * <p>That row proves only that a booking was once recorded — never that a session is still
-     * held. Reporting it as safe therefore waved through precisely the drafts most likely to be
-     * stale, the oldest ones, which is the opposite of what the gate exists to do. Absence of
-     * an unconfirmed booking now means what it says: the hold is gone, so the clerk re-picks.
-     *
-     * <p>The legacy table is NOT consulted at all any more, which is why no stub for it
-     * appears here; Mockito's strict stubbing would fail the test if one did.
+     * LPT-2752: a booking with nothing logged and a provisional_booking row was picked before
+     * reserve-a-slot. It never held anything, so there is no lost hold to catch: LEGACY, safe to
+     * share, and the share places it from that row as it always did. Blocking it stranded every
+     * pre-go-live amendment approved after go-live.
      */
     @Test
-    void shouldReportABookingWithOnlyALegacyRowAsNotFound() {
+    void shouldReportABookingWithOnlyALegacyRowAsLegacyAndSafeToShare() {
         when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        when(provisionalBookingRepository.existsByBookingId(LEGACY_BK)).thenReturn(true);
 
-        final JsonObject booking = provisionalBookingService.getBookingStatus(List.of(LEGACY_BK), false)
-                .getJsonArray(BOOKINGS).getJsonObject(0);
+        final JsonObject booking = statusOf(LEGACY_BK, false);
 
-        assertThat(booking.getString(STATUS), is(STATUS_NOT_FOUND));
-        assertThat(booking.getBoolean(SAFETOSHARE), is(false));
+        assertThat(booking.getString(STATUS), is("LEGACY"));
+        assertThat(booking.getBoolean(SAFETOSHARE), is(true));
+    }
+
+    // The share check always asks with the flag: a legacy booking is not EXPIRED, so nothing is re-booked.
+    @Test
+    void shouldNotRebookALegacyBooking() {
+        when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        when(provisionalBookingRepository.existsByBookingId(LEGACY_BK)).thenReturn(true);
+
+        final JsonObject booking = statusOf(LEGACY_BK, true);
+
+        assertThat(booking.getString(STATUS), is("LEGACY"));
+        verify(reservationService, never()).rebookExpired(anyString());
+    }
+
+    // Anything the booking log says outranks the legacy row: a pre-go-live booking shared and since
+    // released keeps answering from its log.
+    @Test
+    void shouldAnswerFromTheBookingLogBeforeLookingForALegacyRow() {
+        when(allocatedListingRepository.findByBookingId(LEGACY_BK)).thenReturn(List.of());
+        loggedAs(LEGACY_BK, BookingState.RELEASED);
+
+        final JsonObject booking = statusOf(LEGACY_BK, false);
+
+        assertThat(booking.getString(STATUS), is("RELEASED"));
+        verify(provisionalBookingRepository, never()).existsByBookingId(anyString());
     }
 
     @Test

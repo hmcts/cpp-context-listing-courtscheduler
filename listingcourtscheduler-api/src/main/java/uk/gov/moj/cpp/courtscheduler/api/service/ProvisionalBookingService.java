@@ -3,6 +3,7 @@ package uk.gov.moj.cpp.courtscheduler.api.service;
 import static org.apache.commons.collections.CollectionUtils.isNotEmpty;
 import static uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant.PROVISIONAL_SLOTS;
 
+import uk.gov.moj.cpp.courtscheduler.api.validator.ProvisionalBookingApiValidator;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.BookingState;
 import uk.gov.moj.cpp.courtscheduler.common.converter.ListToJsonArrayConverter;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ProvisionalBookingInfo;
@@ -24,6 +25,7 @@ import java.util.stream.Stream;
 
 import org.owasp.encoder.Encode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
@@ -47,12 +49,17 @@ public class ProvisionalBookingService {
     private static final String STATUS_UNLISTED = "UNLISTED";
     private static final String STATUS_EXPIRED = "EXPIRED";
     private static final String STATUS_RELEASED = "RELEASED";
+    private static final String STATUS_LEGACY = "LEGACY";
     // Placeable at share. SURPLUS and UNLISTED have no rows, but progression places them from its
-    // own record of the share that resolved them, whatever is held here now.
+    // own record of the share that resolved them, whatever is held here now. LEGACY has none
+    // either: the share places it from its provisional_booking row, as before reserve-a-slot.
     private static final Set<String> SAFE_TO_SHARE_STATUSES =
-            Set.of(STATUS_RESERVED, STATUS_REBOOKED, STATUS_SHARED, STATUS_SURPLUS, STATUS_UNLISTED);
+            Set.of(STATUS_RESERVED, STATUS_REBOOKED, STATUS_SHARED, STATUS_SURPLUS, STATUS_UNLISTED, STATUS_LEGACY);
     private static final String REASON_DROPPED_FROM_DRAFT = "DROPPED_FROM_DRAFT";
     private static final String REASON_SURPLUS = "SURPLUS";
+    private static final String FAILED_BOOKINGS = "failedBookings";
+    private static final String ERROR = "error";
+    private static final String ERROR_MESSAGE = "errorMessage";
     @Inject
     private ProvisionalBookingRepository provisionalBookingRepository;
     @Inject
@@ -63,6 +70,8 @@ public class ProvisionalBookingService {
     private AllocatedListingRepository allocatedListingRepository;
     @Inject
     private BookingLogRepository bookingLogRepository;
+    @Inject
+    private ProvisionalBookingApiValidator provisionalBookingApiValidator;
     private final ListToJsonArrayConverter<ProvisionalBookingInfo> listToJsonArrayConverter = new ListToJsonArrayConverter<>();
 
     /**
@@ -88,6 +97,56 @@ public class ProvisionalBookingService {
         return Json.createObjectBuilder()
                 .add(BOOKING_ID, bookingId)
                 .build();
+    }
+
+    /**
+     * POST /unconfirmedBooking/bulk: reserves each booking under exactly its own bookingId and
+     * answers with the ones that failed, each with its reason - an empty {@code failedBookings}
+     * means every booking was reserved. The caller has already refused a missing or repeated id.
+     *
+     * <p>Each booking is validated (the single endpoint's rules) and reserved on its own: an
+     * invalid booking fails without being reserved, and a valid one goes to
+     * {@link ReservationService#reserveAllUnderGivenBooking}, through its proxy, so it gets a
+     * transaction of its own - all or nothing within the booking, as for the single endpoint.
+     *
+     * <p>No transaction here, deliberately, as for {@link #getBookingStatus}: under this class's
+     * default the reservations would join one shared transaction, and the first booking that
+     * could not be held would mark it rollback-only, undoing every booking reserved before it.
+     */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public JsonObject bookProvisionalSlotsInBulk(final List<ProvisionalBookingSlots> bookings) {
+        final JsonArrayBuilder failedBookings = Json.createArrayBuilder();
+        for (final ProvisionalBookingSlots booking : bookings) {
+            failureOf(booking).ifPresent(error -> failedBookings.add(Json.createObjectBuilder()
+                    .add(BOOKING_ID, booking.getBookingId())
+                    .add(ERROR, error)));
+        }
+        return Json.createObjectBuilder().add(FAILED_BOOKINGS, failedBookings).build();
+    }
+
+    // Deliberate: a failure of ANY kind must stay with its own booking. Escaping here would fail
+    // the whole call with an error, though the bookings reserved before it are committed - and the
+    // caller, told nothing about them, could not tell which.
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private Optional<String> failureOf(final ProvisionalBookingSlots booking) {
+        final JsonObject invalid = provisionalBookingApiValidator.createProvisionalBookingValidation(booking);
+        if (!invalid.isEmpty()) {
+            return Optional.of(invalid.getString(ERROR_MESSAGE, invalid.toString()));
+        }
+        try {
+            reservationService.reserveAllUnderGivenBooking(booking.getBookingId(), booking.getProvisionalSlots());
+            return Optional.empty();
+        } catch (final RuntimeException refused) {
+            LOGGER.warn("Bulk booking {} could not be reserved: {}",
+                    Encode.forJava(booking.getBookingId()), Encode.forJava(String.valueOf(refused.getMessage())));
+            return Optional.of(reasonFor(refused));
+        }
+    }
+
+    private static String reasonFor(final RuntimeException refused) {
+        // ResponseStatusException (our ValidationException) prefixes getMessage() with the status.
+        final String reason = refused instanceof ResponseStatusException status ? status.getReason() : refused.getMessage();
+        return reason == null ? refused.getClass().getSimpleName() : reason;
     }
 
     /**
@@ -163,9 +222,10 @@ public class ProvisionalBookingService {
      * (a confirmed row carries this booking id). Without rows, the booking log says why:
      * {@code SURPLUS} (a share merged its line onto another booking's session),
      * {@code UNLISTED} (its listing was freed, e.g. by a re-share), {@code EXPIRED} (the hold lapsed
-     * and was purged), {@code RELEASED} (dropped from the draft, or released without a reason), or
+     * and was purged), {@code RELEASED} (dropped from the draft, or released without a reason),
+     * {@code LEGACY} (nothing logged, but a provisional_booking row: picked before reserve-a-slot) or
      * {@code NOT_FOUND} (nothing recorded). {@code REBOOKED}: see below. Safe to share: RESERVED,
-     * REBOOKED, SHARED, SURPLUS, UNLISTED.
+     * REBOOKED, SHARED, SURPLUS, UNLISTED, LEGACY.
      *
      * <p>Unlike the {@code live} flag this replaces, the answer no longer conflates an expired
      * hold with an already-shared booking, so a caller may gate a re-share on it directly.
@@ -241,22 +301,27 @@ public class ProvisionalBookingService {
             return STATUS_SHARED;
         }
         // No row under this booking id, in either shape, so there is no hold to share against.
+        // Why it is gone decides whether a share may still go ahead, and the booking log knows: a
+        // booking released as surplus is placeable, an expired one is not.
         //
-        // This used to fall back to the legacy provisional_booking table and report a fourth
-        // state for a row found there, on the grounds that a pre-reserve-a-slot draft never had a
-        // reservation and so should not be reported as expired. That fallback is gone
-        // deliberately: a provisional_booking row proves only that a booking was once recorded,
-        // never that a session is still held, so it waved through exactly the drafts most likely
-        // to be stale - the oldest ones - which is the opposite of what the gate is for. Absence
-        // of an unconfirmed booking now means what it says: the hold is gone.
+        // Nothing logged and a provisional_booking row: a booking picked before reserve-a-slot,
+        // which only ever wrote that table (a reservation never does). LEGACY, safe to share: the
+        // share places it from that row, as it always did. Such a booking never held anything, so
+        // there is no hold whose loss the gate could catch - blocking it only strands the draft,
+        // and the drafts it strands are exactly the pre-go-live ones (amendments approved after
+        // go-live, re-shares of hearings first shared before it). The set is closed: no new row
+        // is written, so the rule ends with the last of them.
         //
-        // Why it is gone decides whether a share may still go ahead, and only the booking log
-        // knows: a booking released as surplus is placeable, an expired one is not, and both
-        // used to answer NOT_FOUND - which made callers rebuild the difference themselves.
+        // What it gives up: the share is placed without a capacity check, and on a session that
+        // may have passed - both exactly as before reserve-a-slot. (A previous version answered a
+        // fourth, safe state for such a row and was removed for waving stale drafts through;
+        // LEGACY brings it back deliberately, and for these bookings only.)
         return bookingLogRepository.findLatestEvent(bookingId).stream()
                 .findFirst()
                 .map(event -> statusWithoutRows(event.getState()))
-                .orElse(STATUS_NOT_FOUND);
+                .orElseGet(() -> provisionalBookingRepository.existsByBookingId(bookingId)
+                        ? STATUS_LEGACY
+                        : STATUS_NOT_FOUND);
     }
 
     private static String statusWithoutRows(final BookingState latest) {

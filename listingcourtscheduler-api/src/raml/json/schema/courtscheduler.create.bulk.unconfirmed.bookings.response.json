@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "failedBookings": {
+      "description": "The bookings that could not be reserved, each with the reason. Empty when every booking was reserved.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookingId",
+          "error"
+        ]
+      }
+    }
+  },
+  "required": [
+    "failedBookings"
+  ]
+}

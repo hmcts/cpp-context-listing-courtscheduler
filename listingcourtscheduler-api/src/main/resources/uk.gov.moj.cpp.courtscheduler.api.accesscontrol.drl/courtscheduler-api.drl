@@ -251,6 +251,16 @@ rule "API - Action - courtscheduler.create.unconfirmed.booking"
     $outcome.setSuccess(true);
 end
 
+// Bulk form of courtscheduler.create.unconfirmed.booking: same callers, same roles.
+rule "API - Action - courtscheduler.create.bulk.unconfirmed.bookings"
+  when
+    $outcome: Outcome();
+    $action: Action(name == "courtscheduler.create.bulk.unconfirmed.bookings");
+        eval(userAndGroupProvider.isMemberOfAnyOfTheSuppliedGroups($action, SecurityGroupConstants.systemUserRoles()));
+  then
+    $outcome.setSuccess(true);
+end
+
 rule "API - Action - courtscheduler.get.unconfirmed.booking"
   when
     $outcome: Outcome();

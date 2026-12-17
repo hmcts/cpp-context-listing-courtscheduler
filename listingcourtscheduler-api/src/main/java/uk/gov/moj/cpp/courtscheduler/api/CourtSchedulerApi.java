@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -69,6 +70,8 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.Session;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.SessionsParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtScheduleDeleteResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerGetCourtSchedule;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateBulkProvisionalBookings;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateBulkProvisionalBookingsResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerQueryBookingStatus;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerReleaseUnconfirmedBookings;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerSearchCourtSchedulesByIdResponse;
@@ -936,6 +939,45 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
         final JsonObject response = provisionalBookingService.bookProvisionalSlots(slots);
         return ResponseEntity.ok(objectMapper.convertValue(JsonValueConverter.toMap(response),
                 uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateProvisionalBookingResponse.class));
+    }
+
+    /**
+     * POST /unconfirmedBooking/bulk — reserves many bookings in one call, each in its own
+     * transaction (see {@code ProvisionalBookingService#bookProvisionalSlotsInBulk}). 200 with
+     * {@code failedBookings} listing only the bookings that could not be reserved, each with its
+     * reason; empty when all were reserved.
+     *
+     * <p>Only a request that cannot be processed booking by booking is refused outright (400): no
+     * bookings, a booking without a bookingId (a failure could not be reported against it), or a
+     * bookingId sent twice (the second would silently re-pick over the first). The schema filter
+     * normally refuses the first two earlier; this covers a body that reaches here without it.
+     */
+    @Override
+    public ResponseEntity<CourtschedulerCreateBulkProvisionalBookingsResponse> postCreateBulkProvisionalBookings(
+            final CourtschedulerCreateBulkProvisionalBookings body) {
+        final List<ProvisionalBookingSlots> bookings = body.getBookings();
+        if (bookings == null || bookings.isEmpty()
+                || bookings.stream().anyMatch(booking -> booking == null || StringUtils.isBlank(booking.getBookingId()))) {
+            throw new ValidationException(Json.createObjectBuilder()
+                    .add(ERROR_MESSAGE, "bookings must be a non-empty list, each with a non-blank bookingId")
+                    .build());
+        }
+        final List<String> duplicated = bookings.stream()
+                .collect(Collectors.groupingBy(ProvisionalBookingSlots::getBookingId, LinkedHashMap::new, Collectors.counting()))
+                .entrySet().stream()
+                .filter(entry -> entry.getValue() > 1)
+                .map(Map.Entry::getKey)
+                .toList();
+        if (!duplicated.isEmpty()) {
+            throw new ValidationException(Json.createObjectBuilder()
+                    .add(ERROR_MESSAGE, "bookingIds must be unique, duplicated: " + String.join(", ", duplicated))
+                    .build());
+        }
+        LOG.info("courtscheduler.create.bulk.unconfirmed.bookings bookingIds={}",
+                Encode.forJava(String.valueOf(bookings.stream().map(ProvisionalBookingSlots::getBookingId).toList())));
+        final JsonObject response = provisionalBookingService.bookProvisionalSlotsInBulk(bookings);
+        return ResponseEntity.ok(objectMapper.convertValue(JsonValueConverter.toMap(response),
+                CourtschedulerCreateBulkProvisionalBookingsResponse.class));
     }
 
     @Override

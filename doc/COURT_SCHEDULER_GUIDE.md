@@ -924,6 +924,7 @@ Configuration comes from environment variables and an optional Kubernetes secret
 |---|---|---|---|
 | `POST /provisionalBooking` | `vnd.courtscheduler.create.provisional.booking+json` → `.response+json` or `application/json` | 200 | Create a provisional booking |
 | `GET /provisionalBooking?bookingIds=` | → `vnd.courtscheduler.get.provisional.booking+json` | 200 | Fetch bookings |
+| `POST /unconfirmedBooking/bulk` | `vnd.courtscheduler.create.bulk.unconfirmed.bookings+json` → `.response+json` or `application/json` | 200 / 400 | Reserve many bookings, each in its own transaction under exactly the `bookingId` sent. The response lists only failures: `{"failedBookings":[{"bookingId","error"}]}`. 400 for no bookings, a missing/blank `bookingId`, or a repeated `bookingId` |
 
 **Validation**
 
