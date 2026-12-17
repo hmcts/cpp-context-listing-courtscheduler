@@ -9,6 +9,7 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObjectBuilder;
 import org.apache.http.HttpHeaders;
 
 import java.util.LinkedHashMap;
@@ -179,27 +180,58 @@ public class StubUtil {
     /**
      * Registers a priority-1 stub that makes each (centreId, roomId) pair appear valid in the
      * CP courtrooms endpoint. Useful when a single test needs rooms at multiple centres or
-     * multiple rooms at the same centre.
+     * multiple rooms at the same centre. Every room is "Stub Room" number 1 at "Stub Crown Court";
+     * use {@link #stubCpCourtCentres(List)} when a test asserts the reference-data values.
      */
     public static void stubCpCourtRoomsAtCentres(final List<Map.Entry<String, String>> pairs) {
-        final Map<String, List<String>> byCentre = pairs.stream()
+        final Map<String, List<CpCourtRoomStub>> byCentre = pairs.stream()
                 .collect(Collectors.groupingBy(
                         Map.Entry::getKey,
                         LinkedHashMap::new,
-                        Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+                        Collectors.mapping(pair -> new CpCourtRoomStub(pair.getValue(), 1, "Stub Room"), Collectors.toList())));
+        stubCpCourtCentres(byCentre.entrySet().stream()
+                .map(centre -> new CpCourtCentreStub(centre.getKey(), "STUB00", "Stub Crown Court", "STUB", centre.getValue()))
+                .toList());
+    }
+
+    /** A courtroom as the CP courtrooms reference-data endpoint returns it: id, room number and name. */
+    public record CpCourtRoomStub(String id, int number, String name) {
+    }
+
+    /**
+     * A court centre as the CP courtrooms reference-data endpoint returns it. {@code courtHouseName}
+     * ({@code oucodeL3Name}) and {@code operationalUnit} ({@code oucodeL2Code}) are left out of the
+     * response when {@code null}, as reference data leaves them out when it has no value.
+     */
+    public record CpCourtCentreStub(String id, String ouCode, String courtHouseName, String operationalUnit,
+                                    List<CpCourtRoomStub> courtRooms) {
+    }
+
+    /**
+     * Registers a priority-1 stub that makes the CP courtrooms endpoint return exactly these court
+     * centres and courtrooms (SPRDT-1670: a session created on the fly takes its room and centre
+     * fields from this response).
+     */
+    public static void stubCpCourtCentres(final List<CpCourtCentreStub> courtCentres) {
         final JsonArrayBuilder ouArray = Json.createArrayBuilder();
-        byCentre.forEach((centreId, roomIds) -> {
+        courtCentres.forEach(centre -> {
             final JsonArrayBuilder roomArray = Json.createArrayBuilder();
-            roomIds.forEach(roomId -> roomArray.add(Json.createObjectBuilder()
-                    .add("id", roomId)
-                    .add("courtroomId", 1)
-                    .add("courtroomName", "Stub Room")
+            centre.courtRooms().forEach(room -> roomArray.add(Json.createObjectBuilder()
+                    .add("id", room.id())
+                    .add("courtroomId", room.number())
+                    .add("courtroomName", room.name())
                     .add("venueName", "Stub Court")
                     .add("venueId", 1)));
-            ouArray.add(Json.createObjectBuilder()
-                    .add("id", centreId)
-                    .add("oucode", "STUB00")
-                    .add("courtrooms", roomArray));
+            final JsonObjectBuilder ou = Json.createObjectBuilder()
+                    .add("id", centre.id())
+                    .add("oucode", centre.ouCode());
+            if (centre.courtHouseName() != null) {
+                ou.add("oucodeL3Name", centre.courtHouseName());
+            }
+            if (centre.operationalUnit() != null) {
+                ou.add("oucodeL2Code", centre.operationalUnit());
+            }
+            ouArray.add(ou.add("courtrooms", roomArray));
         });
         final String body = Json.createObjectBuilder()
                 .add("organisationunits", ouArray)

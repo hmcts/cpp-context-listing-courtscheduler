@@ -5,6 +5,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.UpdateCourtSchedule;
 import static java.util.UUID.randomUUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import static uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils.LONDON_ZO
 
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSearchResult;
+import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSessionDetails;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.HearingSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.RequestedCourtSchedule;
@@ -69,6 +71,11 @@ class CourtScheduleRepositoryTest extends AbstractRepositoryTest {
     private static final String CR01_2 = "CR01";
     private static final String CR02_2 = "CR02";
     private static final String CROWN_2 = "CROWN";
+    private static final String REF_ROOM_NAME = "Courtroom 04";
+    private static final Integer REF_ROOM_NUMBER = 2381;
+    private static final String REF_OU_CODE = "C01SW00";
+    private static final String REF_HOUSE_NAME = "Southwark Crown Court";
+    private static final String REF_OPERATIONAL_UNIT = "C01";
     private static final String CS_REL_DAY1 = "CS-REL-DAY1";
     private static final String MAGISTRATES_2 = "MAGISTRATES";
     private static final String PROFILE_A = "PROFILE-A";
@@ -1195,7 +1202,7 @@ class CourtScheduleRepositoryTest extends AbstractRepositoryTest {
                 .durationInMinutes(10)
                 .source("CROWN_FB_LIST");
 
-        final Optional<CrownFallbackSearchResult> created = courtScheduleRepository.createCrownFallbackSession(request);
+        final Optional<CrownFallbackSearchResult> created = courtScheduleRepository.createCrownFallbackSession(request, CrownFallbackSessionDetails.unresolved());
 
         assertTrue(created.isPresent());
         final LocalTime startTime = created.get().session().getSessionStartTime().toInstant()
@@ -1207,6 +1214,192 @@ class CourtScheduleRepositoryTest extends AbstractRepositoryTest {
         // BST, so the stored instant must be 16:00 UTC — 17:00 UTC would show as 18:00 on the calendar.
         assertEquals(sessionDate.atTime(17, 0), sessionEnd.atZone(LONDON_ZONE).toLocalDateTime());
         assertEquals(LocalTime.of(16, 0), sessionEnd.atZone(ZoneOffset.UTC).toLocalTime());
+    }
+
+    /**
+     * SPRDT-1670 (T07): the centre's only session sits in another courtroom. The session created for
+     * the requested room carries the reference-data courtroom's fields, not that session's.
+     */
+    @Test
+    void createCrownFallbackSessionShouldTakeRoomFieldsFromReferenceDataNotFromSessionInAnotherRoom() {
+        final String courtCentreId = randomUUID().toString();
+        final String roomWithHistory = randomUUID().toString();
+        final String requestedRoom = randomUUID().toString();
+        final LocalDate sessionDate = LocalDate.of(2026, 12, 14);
+        final CourtSchedule template = saveTemplate(courtCentreId, roomWithHistory, LocalDate.of(2027, 1, 15));
+
+        final CourtSchedule created = createAndLoad(fallbackRequest(courtCentreId, requestedRoom, sessionDate),
+                new CrownFallbackSessionDetails(requestedRoom, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, REF_HOUSE_NAME, REF_OPERATIONAL_UNIT));
+
+        assertEquals(requestedRoom, created.getCourtRoomId());
+        assertEquals(REF_ROOM_NAME, created.getCourtRoomName());
+        assertEquals(REF_ROOM_NUMBER, created.getCourtRoomNumber());
+        assertEquals(REF_OU_CODE, created.getOuCode());
+        assertEquals(REF_HOUSE_NAME, created.getCourtHouseName());
+        assertEquals(REF_OPERATIONAL_UNIT, created.getOperationalUnit());
+        assertEquals(Instant.parse("2026-12-14T13:00:00Z"), created.getNationalBreakTime());
+        assertFalse(created.isDraft());
+        // the room-independent metadata is still the template's
+        assertEquals(template.getListingProfileId(), created.getListingProfileId());
+    }
+
+    /**
+     * SPRDT-1670 (T06): the break time is 13:00 Europe/London on the session's own date - 12:00 UTC
+     * in summer time, 13:00 UTC in winter - whatever the copied session's break time is.
+     */
+    @Test
+    void createCrownFallbackSessionShouldComputeBreakTimeOnHearingDateInSummerAndWinterTime() {
+        final String courtCentreId = randomUUID().toString();
+        final String courtRoomId = randomUUID().toString();
+        saveTemplate(courtCentreId, courtRoomId, LocalDate.of(2027, 1, 15));
+        final CrownFallbackSessionDetails details = new CrownFallbackSessionDetails(
+                courtRoomId, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, REF_HOUSE_NAME, REF_OPERATIONAL_UNIT);
+
+        final CourtSchedule summer = createAndLoad(fallbackRequest(courtCentreId, courtRoomId, LocalDate.of(2026, 8, 28)), details);
+        final CourtSchedule winter = createAndLoad(fallbackRequest(courtCentreId, courtRoomId, LocalDate.of(2027, 1, 18)), details);
+
+        assertEquals(Instant.parse("2026-08-28T12:00:00Z"), summer.getNationalBreakTime());
+        assertEquals(Instant.parse("2027-01-18T13:00:00Z"), winter.getNationalBreakTime());
+    }
+
+    /**
+     * SPRDT-1670 (question 17, T23): a centre with no session at all and no ouCode on the request
+     * still gets a session when reference data resolved the courtroom.
+     */
+    @Test
+    void createCrownFallbackSessionShouldCreateFromReferenceDataAtCentreWithNoSessionAndNoOuCode() {
+        final String courtCentreId = randomUUID().toString();
+        final String courtRoomId = randomUUID().toString();
+        final LocalDate sessionDate = LocalDate.of(2026, 12, 16);
+
+        final CourtSchedule created = createAndLoad(fallbackRequest(courtCentreId, courtRoomId, sessionDate),
+                new CrownFallbackSessionDetails(courtRoomId, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, REF_HOUSE_NAME, REF_OPERATIONAL_UNIT));
+
+        assertEquals(courtRoomId, created.getCourtRoomId());
+        assertEquals(REF_ROOM_NAME, created.getCourtRoomName());
+        assertEquals(REF_ROOM_NUMBER, created.getCourtRoomNumber());
+        assertEquals(REF_OU_CODE, created.getOuCode());
+        assertEquals(REF_HOUSE_NAME, created.getCourtHouseName());
+        assertEquals(REF_OPERATIONAL_UNIT, created.getOperationalUnit());
+        assertEquals("CROWN-FB-AUTO", created.getListingProfileId());
+        assertEquals(Instant.parse("2026-12-16T13:00:00Z"), created.getNationalBreakTime());
+    }
+
+    @Test
+    void createCrownFallbackSessionShouldCreateNothingWhenNoReferenceDataRoomNoSessionAndNoOuCode() {
+        final CrownFallbackRequest request = fallbackRequest(randomUUID().toString(), null, LocalDate.of(2026, 12, 16));
+
+        assertTrue(courtScheduleRepository.createCrownFallbackSession(request, CrownFallbackSessionDetails.unresolved()).isEmpty());
+    }
+
+    /**
+     * SPRDT-1670: a DRAFT session (no courtroom requested) is placed in the reference-data courtroom
+     * the caller resolved, not in the room of the centre's latest session.
+     */
+    @Test
+    void createCrownFallbackSessionShouldPlaceDraftSessionInReferenceDataRoomWhenNoRoomRequested() {
+        final String courtCentreId = randomUUID().toString();
+        final String roomWithHistory = randomUUID().toString();
+        final String firstRoomOfCentre = randomUUID().toString();
+        saveTemplate(courtCentreId, roomWithHistory, LocalDate.of(2027, 1, 15));
+
+        final CourtSchedule created = createAndLoad(fallbackRequest(courtCentreId, null, LocalDate.of(2026, 12, 14)),
+                new CrownFallbackSessionDetails(firstRoomOfCentre, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, REF_HOUSE_NAME, REF_OPERATIONAL_UNIT));
+
+        assertTrue(created.isDraft());
+        assertEquals("GENC", created.getBusinessType());
+        assertEquals(firstRoomOfCentre, created.getCourtRoomId());
+        assertEquals(REF_ROOM_NAME, created.getCourtRoomName());
+        assertEquals(REF_ROOM_NUMBER, created.getCourtRoomNumber());
+    }
+
+    /**
+     * SPRDT-1670: reference data that carries no court house name or operational unit. Those
+     * centre-level fields come from the centre's latest session; the room name and number stay the
+     * reference-data courtroom's even though that session is in another room.
+     */
+    @Test
+    void createCrownFallbackSessionShouldFillMissingCentreFieldsFromCentreSessionButNeverRoomFields() {
+        final String courtCentreId = randomUUID().toString();
+        final String roomWithHistory = randomUUID().toString();
+        final String requestedRoom = randomUUID().toString();
+        final CourtSchedule template = saveTemplate(courtCentreId, roomWithHistory, LocalDate.of(2027, 1, 15));
+
+        final CourtSchedule created = createAndLoad(fallbackRequest(courtCentreId, requestedRoom, LocalDate.of(2026, 12, 14)),
+                new CrownFallbackSessionDetails(requestedRoom, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, null, null));
+
+        assertEquals(template.getCourtHouseName(), created.getCourtHouseName());
+        assertEquals(template.getOperationalUnit(), created.getOperationalUnit());
+        assertEquals(REF_OU_CODE, created.getOuCode());
+        assertEquals(REF_ROOM_NAME, created.getCourtRoomName());
+        assertEquals(REF_ROOM_NUMBER, created.getCourtRoomNumber());
+    }
+
+    /**
+     * SPRDT-1670: a reference-data courtroom with no name or number never takes them from the
+     * centre's latest session, which is in another room: the request's name, else the placeholders.
+     */
+    @Test
+    void createCrownFallbackSessionShouldNeverCopyRoomNameOrNumberFromSessionInAnotherRoom() {
+        final String courtCentreId = randomUUID().toString();
+        final String roomWithHistory = randomUUID().toString();
+        final String requestedRoom = randomUUID().toString();
+        saveTemplate(courtCentreId, roomWithHistory, LocalDate.of(2027, 1, 15));
+        final CrownFallbackSessionDetails details = new CrownFallbackSessionDetails(
+                requestedRoom, null, null, REF_OU_CODE, REF_HOUSE_NAME, REF_OPERATIONAL_UNIT);
+
+        final CourtSchedule namedByRequest = createAndLoad(
+                fallbackRequest(courtCentreId, requestedRoom, LocalDate.of(2026, 12, 14)).courtRoomName("Courtroom 7"), details);
+        final CourtSchedule unnamed = createAndLoad(fallbackRequest(courtCentreId, requestedRoom, LocalDate.of(2026, 12, 15)), details);
+
+        assertEquals("Courtroom 7", namedByRequest.getCourtRoomName());
+        assertEquals(0, namedByRequest.getCourtRoomNumber());
+        assertEquals("Courtroom", unnamed.getCourtRoomName());
+        assertEquals(0, unnamed.getCourtRoomNumber());
+    }
+
+    /**
+     * SPRDT-1670: no session at the centre, nothing on the request and reference data without a
+     * court house name or operational unit: the reference-data ouCode stands in, as the request's
+     * ouCode does for a centre that is not in reference data.
+     */
+    @Test
+    void createCrownFallbackSessionShouldUseReferenceDataOuCodeWhenNoOtherCentreNameIsAvailable() {
+        final String courtCentreId = randomUUID().toString();
+        final String courtRoomId = randomUUID().toString();
+
+        final CourtSchedule created = createAndLoad(fallbackRequest(courtCentreId, courtRoomId, LocalDate.of(2026, 12, 16)),
+                new CrownFallbackSessionDetails(courtRoomId, REF_ROOM_NAME, REF_ROOM_NUMBER, REF_OU_CODE, null, null));
+
+        assertEquals(REF_OU_CODE, created.getCourtHouseName());
+        assertEquals(REF_OU_CODE, created.getOperationalUnit());
+    }
+
+    private CourtSchedule saveTemplate(final String courtCentreId, final String courtRoomId, final LocalDate sessionDate) {
+        final CourtSchedule template = createCourtSchedule(random(String.class), ADULT_2, sessionDate, courtRoomId, "LNG", "AD");
+        template.setCourtHouseId(courtCentreId);
+        template.setCourtHouseName("Template Court House");
+        template.setOperationalUnit("TPL");
+        template.setCourtRoomName("Courtroom 03");
+        template.setCourtRoomNumber(2380);
+        return courtScheduleRepository.save(template);
+    }
+
+    private static CrownFallbackRequest fallbackRequest(final String courtCentreId, final String courtRoomId, final LocalDate sessionDate) {
+        return new CrownFallbackRequest()
+                .hearingId(randomUUID().toString())
+                .courtCentreId(courtCentreId)
+                .courtRoomId(courtRoomId)
+                .hearingDate(sessionDate)
+                .earliestHearingTime(sessionDate + "T10:00:00Z")
+                .durationInMinutes(20)
+                .source("CROWN_FB_UPDATE");
+    }
+
+    private CourtSchedule createAndLoad(final CrownFallbackRequest request, final CrownFallbackSessionDetails details) {
+        final Optional<CrownFallbackSearchResult> created = courtScheduleRepository.createCrownFallbackSession(request, details);
+        assertTrue(created.isPresent());
+        return courtScheduleRepository.findById(created.get().session().getCourtScheduleId()).orElseThrow();
     }
 
     private static CourtSchedule slotBased(final CourtSchedule schedule) {

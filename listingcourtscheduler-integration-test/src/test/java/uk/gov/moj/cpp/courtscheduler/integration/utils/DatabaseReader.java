@@ -346,6 +346,11 @@ public class DatabaseReader {
         courtSchedule.setIsDraft(resultSet.getBoolean("is_draft"));
         courtSchedule.setJurisdiction(resultSet.getString("jurisdiction"));
 
+        final Instant nationalBreakTime = toInstant(resultSet, "national_break_time");
+        if (nonNull(nationalBreakTime)) {
+            courtSchedule.setNationalBreakTime(nationalBreakTime);
+        }
+
         return courtSchedule;
     }
 

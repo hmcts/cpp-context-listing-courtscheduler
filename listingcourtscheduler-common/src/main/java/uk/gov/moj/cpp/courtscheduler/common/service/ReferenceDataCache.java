@@ -22,6 +22,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoomSessionAllocation;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.OrganisationUnit;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Venue;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -166,6 +167,21 @@ public class ReferenceDataCache {
         return getCpCourtRoomsByCourtRoomId(courtRoomId).stream()
                 .filter(c -> nonNull(courtCentreId) && courtCentreId.equals(c.getOucodeUUID()))
                 .findFirst();
+    }
+
+    /**
+     * The courtroom of a court centre with the lowest CP courtroom number ({@code cppCourtRoomId}),
+     * i.e. the "first courtroom" a DRAFT session without a requested room lands in. Not cached: the
+     * per-id cache above cannot answer a per-centre question, so this reads the ou-courtrooms
+     * reference data and is meant for the rare on-the-fly DRAFT creation only.
+     */
+    public Optional<CourtRoom> getFirstCpCourtRoomByCourtCentreId(final String courtCentreId) {
+        if (isNull(courtCentreId)) {
+            return empty();
+        }
+        return referenceDataService.getCpCourtRooms().stream()
+                .filter(c -> nonNull(c.getId()) && nonNull(c.getCppCourtRoomId()) && courtCentreId.equals(c.getOucodeUUID()))
+                .min(Comparator.comparing(CourtRoom::getCppCourtRoomId));
     }
 
     private Optional<BusinessType> getBusinessTypeByCodeFromTheCache(final String businessTypeCode) {

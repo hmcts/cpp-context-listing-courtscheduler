@@ -3,15 +3,18 @@ package uk.gov.moj.cpp.courtscheduler.api.service;
 import static java.lang.String.format;
 import static jakarta.json.Json.createArrayBuilder;
 import static jakarta.json.Json.createObjectBuilder;
+import static uk.gov.moj.cpp.courtscheduler.exception.ExtendMultidayHearingException.ErrorCode.COURTROOM_NOT_FOUND;
 import static uk.gov.moj.cpp.courtscheduler.exception.ExtendMultidayHearingException.ErrorCode.NO_AVAILABILITY;
 
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ChangeCourtRoomForMultidayHearingRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.ChangeCourtRoomForMultidayHearingResponse;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoom;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownFallbackRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackResponse;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSearchResult;
+import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSessionDetails;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownSearchAndBookRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownSearchAndBookResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Hearing;
@@ -23,6 +26,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.RequestedDay;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.RequestedSlots;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Result;
 import uk.gov.moj.cpp.courtscheduler.common.service.ExtendMultidayHearingService;
+import uk.gov.moj.cpp.courtscheduler.common.service.ReferenceDataCache;
 import uk.gov.moj.cpp.courtscheduler.common.utils.SessionAvailability;
 import uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils;
 import uk.gov.moj.cpp.courtscheduler.exception.CourtScheduleIdNotMatchingException;
@@ -60,6 +64,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 import jakarta.inject.Inject;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
@@ -103,6 +108,8 @@ public class SlotsUpdateService {
     private AllocatedListingRepository allocatedListingRepository;
     @Inject
     private ExtendMultidayHearingService extendMultidayHearingService;
+    @Inject
+    private ReferenceDataCache referenceDataCache;
 
     public JsonObject update(final List<AllocatedSlot> slots) {
         final Result slotUpdateResult;
@@ -272,26 +279,72 @@ public class SlotsUpdateService {
     /**
      * SPRDT-1159: creates a session on the fly when the fallback search finds nothing — FINAL when
      * the request carries a courtRoomId, DRAFT otherwise — so the hearing allocates onto it in the
-     * same response. Logged at ERROR with a stable marker so auto-created sessions are traceable.
+     * same response. SPRDT-1670: the courtroom is resolved from reference data before anything is
+     * written. Logged at ERROR with a stable marker so auto-created sessions are traceable.
      */
     private CrownFallbackSearchResult autoCreateSession(final CrownFallbackRequest request) {
-        final Optional<CrownFallbackSearchResult> created = courtScheduleRepository.createCrownFallbackSession(request);
+        final CrownFallbackSessionDetails details = resolveAutoSessionDetails(request);
+        final Optional<CrownFallbackSearchResult> created = courtScheduleRepository.createCrownFallbackSession(request, details);
         if (created.isEmpty()) {
-            // SPRDT-1283: only reachable when the centre has no session to copy metadata from AND
-            // the caller supplied no ouCode to build one from scratch.
             throw new CrownFallbackNoSessionException(
                     "No Crown session available at courtCentreId=" + request.getCourtCentreId()
                             + " on " + request.getHearingDate()
-                            + " and auto-creation was not possible: the centre has no session to copy"
-                            + " metadata from and the request carried no ouCode");
+                            + " and auto-creation was not possible: reference data gave no courtroom,"
+                            + " the centre has no session to copy metadata from and the request carried no ouCode");
         }
         final CourtSchedule session = created.get().session();
         LOGGER.error("[CROWN-FB][AUTO-SESSION] No bookable session found — auto-created {} session"
                         + " courtScheduleId={} at courtCentreId={} courtRoomId={} on {} for hearingId={} (source={})",
                 Boolean.TRUE.equals(session.getDraft()) ? "DRAFT" : "FINAL",
-                Encode.forJava(session.getCourtScheduleId()), Encode.forJava(request.getCourtCentreId()), Encode.forJava(request.getCourtRoomId()),
+                Encode.forJava(session.getCourtScheduleId()), Encode.forJava(request.getCourtCentreId()), Encode.forJava(session.getCourtRoomId()),
                 request.getHearingDate(), Encode.forJava(request.getHearingId()), request.getSource());
         return created.get();
+    }
+
+    /**
+     * SPRDT-1670: the room-dependent fields of a session created on the fly come from CP reference
+     * data, as {@code courtscheduler.create} takes them, never from another session of the centre.
+     * <ul>
+     *   <li>A courtroom was requested: its membership of the request's court centre. No match
+     *       (unknown room, or a room of another centre) refuses with 422 {@code COURTROOM_NOT_FOUND}.</li>
+     *   <li>No courtroom requested (DRAFT session): the centre's courtroom with the lowest
+     *       reference-data room number. A request without a courtroom is never refused: when the
+     *       centre has no courtroom in reference data, or reference data cannot be read, the result
+     *       is {@link CrownFallbackSessionDetails#unresolved()}.</li>
+     * </ul>
+     */
+    private CrownFallbackSessionDetails resolveAutoSessionDetails(final CrownFallbackRequest request) {
+        final String courtRoomId = request.getCourtRoomId();
+        final String courtCentreId = request.getCourtCentreId();
+        if (courtRoomId == null || courtRoomId.isBlank()) {
+            return firstCourtRoomOfCentre(request)
+                    .map(SlotsUpdateService::toSessionDetails)
+                    .orElseGet(CrownFallbackSessionDetails::unresolved);
+        }
+        return referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(courtRoomId, courtCentreId)
+                .map(SlotsUpdateService::toSessionDetails)
+                .orElseThrow(() -> {
+                    LOGGER.warn("[CROWN-FB][AUTO-SESSION] Refused - courtRoomId={} is not in reference data for courtCentreId={} (hearingId={}, source={})",
+                            Encode.forJava(courtRoomId), Encode.forJava(courtCentreId),
+                            Encode.forJava(request.getHearingId()), request.getSource());
+                    return new ExtendMultidayHearingException(COURTROOM_NOT_FOUND,
+                            "Courtroom " + courtRoomId + " was not found in reference data for court centre " + courtCentreId);
+                });
+    }
+
+    private Optional<CourtRoom> firstCourtRoomOfCentre(final CrownFallbackRequest request) {
+        try {
+            return referenceDataCache.getFirstCpCourtRoomByCourtCentreId(request.getCourtCentreId());
+        } catch (final RestClientException e) {
+            LOGGER.warn("[CROWN-FB][AUTO-SESSION] Reference data could not be read for courtCentreId={} (hearingId={}); creating the DRAFT session without it",
+                    Encode.forJava(request.getCourtCentreId()), Encode.forJava(request.getHearingId()), e);
+            return Optional.empty();
+        }
+    }
+
+    private static CrownFallbackSessionDetails toSessionDetails(final CourtRoom courtRoom) {
+        return new CrownFallbackSessionDetails(courtRoom.getId(), courtRoom.getCourtroomName(), courtRoom.getCppCourtRoomId(),
+                courtRoom.getOucode(), courtRoom.getOucodeL3Name(), courtRoom.getOucodeL2Code());
     }
 
     private static void validateCrownFallbackRequest(final CrownFallbackRequest request) {

@@ -35,6 +35,7 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoom;
 import uk.gov.moj.cpp.courtscheduler.domain.CourtScheduleRequestParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownFallbackRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSearchResult;
+import uk.gov.moj.cpp.courtscheduler.domain.CrownFallbackSessionDetails;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Hearing;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.HearingSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
@@ -449,15 +450,14 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
     private static final LocalTime AUTO_SESSION_END_TIME = LocalTime.parse(DEFAULT_ALL_DAY_END_TIME);
 
     // SPRDT-1283 template-free auto-create defaults: used only when the centre has no session at
-    // all to copy metadata from. ouCode must come from the request (the court calendar reads
-    // sessions by ouCode); display metadata falls back to the request's names; the remaining
-    // NOT NULL columns take these fixed values.
+    // all to copy metadata from. ouCode comes from reference data, else from the request (the
+    // court calendar reads sessions by ouCode); display metadata that reference data does not
+    // supply falls back to the request's names; the remaining columns take these fixed values.
     private static final String AUTO_SESSION_PROFILE_ID = "CROWN-FB-AUTO";
     private static final String AUTO_SESSION_ROOM_NAME = "Courtroom";
     private static final int AUTO_SESSION_ROOM_NUMBER = 0;
     private static final int AUTO_SESSION_HALF_DAY_MINS = 180;
     private static final String AUTO_SESSION_JURISDICTION = "CROWN";
-    private static final LocalTime AUTO_SESSION_BREAK_TIME = LocalTime.of(13, 0);
 
     @PersistenceContext
     /* package */ EntityManager entityManager;
@@ -901,19 +901,27 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
      * SPRDT-1324, ends at the fixed all-day default {@value uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils#DEFAULT_ALL_DAY_END_TIME}
      * Europe/London rather than start + capacity. FINAL ({@code is_draft=false}) with businessType
      * {@value #AUTO_SESSION_BUSINESS_TYPE_ROOM_PINNED} when a courtRoomId was supplied, DRAFT with
-     * {@value #AUTO_SESSION_BUSINESS_TYPE_CENTRE_WIDE} otherwise. Metadata the request cannot carry
-     * (listing profile, ouCode, court house/room names, panel) is copied from the latest active
-     * session at the court centre (room-scoped first when a room is supplied).
+     * {@value #AUTO_SESSION_BUSINESS_TYPE_CENTRE_WIDE} otherwise.
      *
-     * <p>SPRDT-1283: a centre with no session at all to copy from no longer blocks creation — the
-     * session is built from the request's own metadata (ouCode/courtCentreName/courtRoomName) plus
-     * fixed defaults, starting at the requested hearing time. ouCode is the one field that cannot
-     * be defaulted (the court calendar reads sessions by ouCode), so empty is returned only when
-     * neither a template nor a request ouCode exists.</p>
+     * <p>SPRDT-1670: the room-dependent fields (room id of a DRAFT session, room name and number,
+     * ouCode, court house name, operational unit) come from {@code details}, resolved from CP
+     * reference data by the caller (the persistence module cannot reach reference data), and the
+     * national break time is computed for the hearing date. Neither is copied from another session.
+     * Only when {@code details} is unresolved (a DRAFT session at a centre with no courtroom in
+     * reference data) do the room-dependent fields come from the latest active session at the
+     * court centre, else from the request. The remaining metadata (listing profile, panel,
+     * jurisdiction, slots, AD maxima) is still copied from the latest active session at the court
+     * centre (room-scoped first when a room is supplied).</p>
+     *
+     * <p>A centre with no session at all to copy from does not block creation: the session is
+     * built from reference data, or (SPRDT-1283) from the request's own metadata, plus fixed
+     * defaults, starting at the requested hearing time. Empty is returned only when reference data
+     * gave no courtroom, the centre has no session and the request carries no ouCode.</p>
      */
     @Override
     @Transactional
-    public Optional<CrownFallbackSearchResult> createCrownFallbackSession(final CrownFallbackRequest request) {
+    public Optional<CrownFallbackSearchResult> createCrownFallbackSession(final CrownFallbackRequest request,
+                                                                          final CrownFallbackSessionDetails details) {
 
         final String courtCentreId = request.getCourtCentreId();
         final LocalDate hearingDate = request.getHearingDate();
@@ -924,7 +932,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         if (template.isEmpty() && hasCourtRoomId) {
             template = findLatestActiveSessionTemplate(courtCentreId, null);
         }
-        if (template.isEmpty() && (request.getOuCode() == null || request.getOuCode().isBlank())) {
+        if (!details.resolved() && template.isEmpty() && (request.getOuCode() == null || request.getOuCode().isBlank())) {
             return Optional.empty();
         }
         final CourtSchedule t = template.orElse(null);
@@ -934,21 +942,8 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         final CourtSchedule created = new CourtSchedule();
         created.setCourtScheduleId(UUID.randomUUID().toString());
         created.setListingProfileId(t != null ? t.getListingProfileId() : AUTO_SESSION_PROFILE_ID);
-        created.setOuCode(t != null ? t.getOuCode() : request.getOuCode());
         created.setCourtHouseId(courtCentreId);
-        created.setCourtHouseName(t != null ? t.getCourtHouseName()
-                : firstNonBlank(request.getCourtCentreName(), request.getOuCode()));
-        // court_room_id is NOT NULL, and DRAFT sessions carry a room in the DB (rooms are stripped
-        // from draft responses downstream, ADR-005) — so the DRAFT case borrows the template's room,
-        // or a stable per-centre virtual room when the centre has no template. Room name/number are
-        // display-metadata approximations, the id is authoritative.
-        created.setCourtRoomId(hasCourtRoomId ? courtRoomId
-                : t != null ? t.getCourtRoomId() : autoSessionVirtualRoomId(courtCentreId));
-        created.setCourtRoomNumber(t != null ? t.getCourtRoomNumber() : AUTO_SESSION_ROOM_NUMBER);
-        created.setCourtRoomName(t != null ? t.getCourtRoomName()
-                : firstNonBlank(request.getCourtRoomName(), AUTO_SESSION_ROOM_NAME));
-        created.setOperationalUnit(t != null ? t.getOperationalUnit()
-                : firstNonBlank(request.getCourtCentreName(), request.getOuCode()));
+        applyRoomDependentFields(created, request, details, t);
         created.setBusinessType(hasCourtRoomId
                 ? AUTO_SESSION_BUSINESS_TYPE_ROOM_PINNED
                 : AUTO_SESSION_BUSINESS_TYPE_CENTRE_WIDE);
@@ -970,8 +965,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         created.setIsOverbookingAllowed(false);
         created.setIsDraft(!hasCourtRoomId);
         created.setJurisdiction(t != null ? t.getJurisdiction() : AUTO_SESSION_JURISDICTION);
-        created.setNationalBreakTime(t != null ? t.getNationalBreakTime()
-                : hearingDate.atTime(AUTO_SESSION_BREAK_TIME).atZone(ZoneOffset.UTC).toInstant());
+        created.setNationalBreakTime(TimezoneUtils.calculateNationalBreakTime(hearingDate).toInstant());
         created.setSessionStartTime(hearingDate.atTime(startTime).atZone(ZoneOffset.UTC).toInstant());
         // The end is a London wall-clock time (BST-aware); the start is the requested UTC instant.
         created.setSessionEndTime(hearingDate.atTime(AUTO_SESSION_END_TIME).atZone(TimezoneUtils.LONDON_ZONE).toInstant());
@@ -1010,8 +1004,69 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                 ("CROWN-FB-ROOM:" + courtCentreId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
-    private static String firstNonBlank(final String preferred, final String fallback) {
-        return preferred != null && !preferred.isBlank() ? preferred : fallback;
+    /**
+     * SPRDT-1670: with resolved {@code details} the room id, name and number are the reference-data
+     * courtroom's and are never taken from {@code template}, which may be a session of another
+     * room. The centre-level fields (ouCode, court house name, operational unit) are the
+     * reference-data values too; a value reference data does not carry falls back to the template
+     * (always a session of the same centre), then to the request. Unresolved {@code details} keep
+     * the SPRDT-1159/1283 behaviour.
+     */
+    private static void applyRoomDependentFields(final CourtSchedule created, final CrownFallbackRequest request,
+                                                 final CrownFallbackSessionDetails details, final CourtSchedule template) {
+        final String courtCentreId = request.getCourtCentreId();
+        final String courtRoomId = request.getCourtRoomId();
+        final boolean hasCourtRoomId = courtRoomId != null && !courtRoomId.isBlank();
+        final String legacyOuCode = template != null ? template.getOuCode() : request.getOuCode();
+        final String legacyCentreName = template != null ? template.getCourtHouseName()
+                : firstNonBlank(request.getCourtCentreName(), request.getOuCode());
+        final String legacyOperationalUnit = template != null ? template.getOperationalUnit()
+                : firstNonBlank(request.getCourtCentreName(), request.getOuCode());
+
+        if (!details.resolved()) {
+            created.setOuCode(legacyOuCode);
+            created.setCourtHouseName(legacyCentreName);
+            // court_room_id is mandatory, and DRAFT sessions carry a room in the DB (rooms are
+            // stripped from draft responses downstream, ADR-005) — with no reference-data courtroom
+            // the DRAFT case borrows the template's room, or a stable per-centre virtual room when
+            // the centre has no template.
+            created.setCourtRoomId(hasCourtRoomId ? courtRoomId
+                    : template != null ? template.getCourtRoomId() : autoSessionVirtualRoomId(courtCentreId));
+            created.setCourtRoomNumber(template != null ? template.getCourtRoomNumber() : AUTO_SESSION_ROOM_NUMBER);
+            created.setCourtRoomName(template != null ? template.getCourtRoomName()
+                    : firstNonBlank(request.getCourtRoomName(), AUTO_SESSION_ROOM_NAME));
+            created.setOperationalUnit(legacyOperationalUnit);
+            return;
+        }
+
+        if (isIncomplete(details)) {
+            LOGGER.warn("[CROWN-FB][AUTO-SESSION] Reference data is incomplete for courtRoomId={} at courtCentreId={}"
+                            + " — the missing fields fall back to the centre's latest session or the request",
+                    Encode.forJava(details.courtRoomId()), Encode.forJava(courtCentreId));
+        }
+        created.setCourtRoomId(details.courtRoomId());
+        created.setCourtRoomNumber(details.courtRoomNumber() != null ? details.courtRoomNumber() : AUTO_SESSION_ROOM_NUMBER);
+        created.setCourtRoomName(firstNonBlank(details.courtRoomName(), request.getCourtRoomName(), AUTO_SESSION_ROOM_NAME));
+        created.setOuCode(firstNonBlank(details.ouCode(), legacyOuCode));
+        created.setCourtHouseName(firstNonBlank(details.courtHouseName(), legacyCentreName, details.ouCode()));
+        created.setOperationalUnit(firstNonBlank(details.operationalUnit(), legacyOperationalUnit, details.ouCode()));
+    }
+
+    private static boolean isIncomplete(final CrownFallbackSessionDetails details) {
+        return details.courtRoomNumber() == null
+                || firstNonBlank(details.courtRoomName()) == null
+                || firstNonBlank(details.ouCode()) == null
+                || firstNonBlank(details.courtHouseName()) == null
+                || firstNonBlank(details.operationalUnit()) == null;
+    }
+
+    private static String firstNonBlank(final String... candidates) {
+        for (final String candidate : candidates) {
+            if (candidate != null && !candidate.isBlank()) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private Optional<CourtSchedule> findLatestActiveSessionTemplate(final String courtCentreId, final String courtRoomId) {
