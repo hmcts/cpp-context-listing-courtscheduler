@@ -9,10 +9,10 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import org.apache.http.HttpHeaders;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Re-platformed in place: was a static-method WireMock helper using
@@ -180,21 +180,23 @@ public class StubUtil {
      * multiple rooms at the same centre.
      */
     public static void stubCpCourtRoomsAtCentres(final List<Map.Entry<String, String>> pairs) {
-        final Map<String, List<String>> byCentre = new LinkedHashMap<>();
-        for (final Map.Entry<String, String> pair : pairs) {
-            byCentre.computeIfAbsent(pair.getKey(), k -> new ArrayList<>()).add(pair.getValue());
-        }
-        final StringBuilder sb = new StringBuilder("{\"organisationunits\":[");
+        final Map<String, List<String>> byCentre = pairs.stream()
+                .collect(Collectors.groupingBy(
+                        Map.Entry::getKey,
+                        LinkedHashMap::new,
+                        Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+        final StringBuilder sb = new StringBuilder(pairs.size() * 160 + 20);
+        sb.append("{\"organisationunits\":[");
         boolean firstOu = true;
         for (final Map.Entry<String, List<String>> entry : byCentre.entrySet()) {
             if (!firstOu) {
-                sb.append(",");
+                sb.append(',');
             }
             sb.append("{\"id\":\"").append(entry.getKey()).append("\",\"oucode\":\"STUB00\",\"courtrooms\":[");
             boolean firstRoom = true;
             for (final String roomId : entry.getValue()) {
                 if (!firstRoom) {
-                    sb.append(",");
+                    sb.append(',');
                 }
                 sb.append("{\"id\":\"").append(roomId)
                   .append("\",\"courtroomId\":1,\"courtroomName\":\"Stub Room\",\"venueName\":\"Stub Court\",\"venueId\":1}");

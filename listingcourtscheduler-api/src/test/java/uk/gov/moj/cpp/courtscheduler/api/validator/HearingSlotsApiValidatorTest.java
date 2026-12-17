@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.courtscheduler.api.validator;
 
 import static jakarta.json.JsonValue.EMPTY_JSON_OBJECT;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -746,7 +747,7 @@ class HearingSlotsApiValidatorTest {
                     .courtCentreId(CENTRE_ID)
                     .hearingDate(LocalDate.of(2026, 9, 1));
 
-            validator.crownCourtRoomRefusal(request); // must not throw
+            assertDoesNotThrow(() -> validator.crownCourtRoomRefusal(request));
         }
 
         @Test
@@ -760,7 +761,7 @@ class HearingSlotsApiValidatorTest {
                     .hearingDate(LocalDate.of(2026, 9, 1))
                     .courtRoomId(ROOM_ID);
 
-            validator.crownCourtRoomRefusal(request); // must not throw
+            assertDoesNotThrow(() -> validator.crownCourtRoomRefusal(request));
         }
 
         @Test
