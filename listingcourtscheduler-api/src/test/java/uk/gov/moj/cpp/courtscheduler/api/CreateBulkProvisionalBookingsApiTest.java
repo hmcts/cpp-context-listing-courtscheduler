@@ -49,6 +49,9 @@ class CreateBulkProvisionalBookingsApiTest {
     private static final String USER_ID_HEADER = "CJSCPPUID";
     private static final String USER_ID = "11111111-1111-1111-1111-111111111111";
     private static final String SLOTS = "\"provisionalSlots\":[{\"courtScheduleId\":\"cs-1\",\"hearingStartTime\":\"2026-10-14T10:00:00.000Z\",\"duration\":60}]";
+    private static final String BOOKING_1 = "bk-1";
+    private static final String BOOKING_2 = "bk-2";
+    private static final String CLOSE_BOOKINGS = "}]}";
 
     private final ProvisionalBookingService provisionalBookingService = mock(ProvisionalBookingService.class);
 
@@ -63,7 +66,7 @@ class CreateBulkProvisionalBookingsApiTest {
         when(provisionalBookingService.bookProvisionalSlotsInBulk(anyList()))
                 .thenReturn(Json.createObjectBuilder().add("failedBookings", Json.createArrayBuilder()).build());
 
-        bulk(mvc, body("bk-1", "bk-2"))
+        bulk(mvc, body(BOOKING_1, BOOKING_2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.failedBookings", hasSize(0)));
 
@@ -71,25 +74,25 @@ class CreateBulkProvisionalBookingsApiTest {
         verify(provisionalBookingService).bookProvisionalSlotsInBulk(captor.capture());
         org.hamcrest.MatcherAssert.assertThat(
                 captor.getValue().stream().map(ProvisionalBookingSlots::getBookingId).toList(),
-                org.hamcrest.Matchers.is(List.of("bk-1", "bk-2")));
+                org.hamcrest.Matchers.is(List.of(BOOKING_1, BOOKING_2)));
     }
 
     @Test
     void someFailed_isStillOk_listingEachFailureWithItsReason() throws Exception {
         when(provisionalBookingService.bookProvisionalSlotsInBulk(anyList()))
                 .thenReturn(Json.createObjectBuilder().add("failedBookings", Json.createArrayBuilder()
-                        .add(Json.createObjectBuilder().add("bookingId", "bk-2").add("error", "no capacity"))).build());
+                        .add(Json.createObjectBuilder().add("bookingId", BOOKING_2).add("error", "no capacity"))).build());
 
-        bulk(mvc, body("bk-1", "bk-2"))
+        bulk(mvc, body(BOOKING_1, BOOKING_2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.failedBookings", hasSize(1)))
-                .andExpect(jsonPath("$.failedBookings[0].bookingId").value("bk-2"))
+                .andExpect(jsonPath("$.failedBookings[0].bookingId").value(BOOKING_2))
                 .andExpect(jsonPath("$.failedBookings[0].error").value("no capacity"));
     }
 
     @Test
     void duplicateBookingIds_areRejectedWith400_namingThem() throws Exception {
-        bulk(mvc, body("bk-1", "bk-2", "bk-1"))
+        bulk(mvc, body(BOOKING_1, BOOKING_2, BOOKING_1))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(containsString("duplicated: bk-1")));
 
@@ -108,12 +111,12 @@ class CreateBulkProvisionalBookingsApiTest {
 
     @Test
     void missingBookingId_isRejectedWith400() throws Exception {
-        assertRejectedBySchema("{\"bookings\":[{" + SLOTS + "}]}");
+        assertRejectedBySchema("{\"bookings\":[{" + SLOTS + CLOSE_BOOKINGS);
     }
 
     @Test
     void blankBookingId_isRejectedWith400() throws Exception {
-        assertRejectedBySchema("{\"bookings\":[{\"bookingId\":\"  \"," + SLOTS + "}]}");
+        assertRejectedBySchema("{\"bookings\":[{\"bookingId\":\"  \"," + SLOTS + CLOSE_BOOKINGS);
     }
 
     /**
@@ -134,12 +137,12 @@ class CreateBulkProvisionalBookingsApiTest {
 
         @Test
         void missingBookingId_isRejectedWith400() throws Exception {
-            assertRejected(bareMvc, "{\"bookings\":[{" + SLOTS + "}]}");
+            assertRejected(bareMvc, "{\"bookings\":[{" + SLOTS + CLOSE_BOOKINGS);
         }
 
         @Test
         void blankBookingId_isRejectedWith400() throws Exception {
-            assertRejected(bareMvc, "{\"bookings\":[{\"bookingId\":\"  \"," + SLOTS + "}]}");
+            assertRejected(bareMvc, "{\"bookings\":[{\"bookingId\":\"  \"," + SLOTS + CLOSE_BOOKINGS);
         }
 
         @Test
@@ -165,7 +168,7 @@ class CreateBulkProvisionalBookingsApiTest {
     }
 
     private static String body(final String... bookingIds) {
-        final StringBuilder bookings = new StringBuilder();
+        final StringBuilder bookings = new StringBuilder(bookingIds.length * (SLOTS.length() + 32));
         for (final String bookingId : bookingIds) {
             if (!bookings.isEmpty()) {
                 bookings.append(',');
