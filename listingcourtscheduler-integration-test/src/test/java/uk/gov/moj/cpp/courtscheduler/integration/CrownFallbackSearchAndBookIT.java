@@ -50,6 +50,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
     private static final String C01_CY00 = "C01CY00";
     private static final String C99_XX00 = "C99XX00";
     private static final String CROWN_FB_LIST_2 = "CROWN_FB_LIST";
+    private static final String CROWN_FB_UPDATE = "CROWN_FB_UPDATE";
     private static final String COURT_CENTRE_ID = "courtCentreId";
     private static final String COURT_ROOM_ID = "courtRoomId";
     private static final String COURT_SCHEDULE_ID = "courtScheduleId";
@@ -165,7 +166,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat(first.getStatus(), is(OK.getStatusCode()));
         assertThat(parse(body(first)).getString(COURT_SCHEDULE_ID), is(session1));
 
-        final Response moved = callFallback(hearingId, centreId, roomB, day2, 100, "CROWN_FB_UPDATE");
+        final Response moved = callFallback(hearingId, centreId, roomB, day2, 100, CROWN_FB_UPDATE);
         assertThat(moved.getStatus(), is(OK.getStatusCode()));
         final JsonObject movedBody = parse(body(moved));
         assertThat(movedBody.getString(COURT_SCHEDULE_ID), is(session2));
@@ -186,7 +187,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         assertThat("new session charged once",
                 databaseReader.courtScheduleById(session2).getAvailableDuration(), is(260));
 
-        final Response replay = callFallback(hearingId, centreId, roomB, day2, 100, "CROWN_FB_UPDATE");
+        final Response replay = callFallback(hearingId, centreId, roomB, day2, 100, CROWN_FB_UPDATE);
         assertThat(replay.getStatus(), is(OK.getStatusCode()));
         final JsonObject replayBody = parse(body(replay));
         assertThat("replay is idempotent", replayBody.getString(COURT_SCHEDULE_ID), is(session2));
@@ -220,7 +221,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         // Register roomId as valid for emptyCentreId too so the COURTROOM_NOT_FOUND check passes;
         // the 422 NO_AVAILABILITY then fires because emptyCentreId has no sessions.
         stubCpCourtRoomsAtCentres(List.of(Map.entry(centreId, roomId), Map.entry(emptyCentreId, roomId)));
-        final Response rejected = callFallback(hearingId, emptyCentreId, roomId, day2, 100, "CROWN_FB_UPDATE");
+        final Response rejected = callFallback(hearingId, emptyCentreId, roomId, day2, 100, CROWN_FB_UPDATE);
 
         assertThat(rejected.getStatus(), is(422));
         final JsonObject error = parse(body(rejected));
@@ -533,7 +534,7 @@ class CrownFallbackSearchAndBookIT extends AbstractIT {
         final Response first = callFallback(hearingId, centreId, roomA, day1, 100, CROWN_FB_LIST_2);
         assertThat(first.getStatus(), is(OK.getStatusCode()));
 
-        final Response rejected = callFallback(hearingId, centreId, foreignRoomId, day2, 100, "CROWN_FB_UPDATE");
+        final Response rejected = callFallback(hearingId, centreId, foreignRoomId, day2, 100, CROWN_FB_UPDATE);
 
         assertThat(rejected.getStatus(), is(422));
         assertThat(parse(body(rejected)).getString("errorCode"), is("COURTROOM_NOT_FOUND"));
