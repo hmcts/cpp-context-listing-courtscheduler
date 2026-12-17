@@ -12,6 +12,9 @@ import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.CANNOT_BE_NULL;
 import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.MANDATORY_SEARCH_CRITERIA;
 
 import org.springframework.web.server.ResponseStatusException;
+import uk.gov.moj.cpp.courtscheduler.common.service.ReferenceDataCache;
+import uk.gov.moj.cpp.courtscheduler.exception.ExtendMultidayHearingException;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtRoom;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownSearchAndBookRequest;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.HearingSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
@@ -25,6 +28,7 @@ import java.time.LocalDate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.json.JsonObject;
@@ -48,13 +52,17 @@ class HearingSlotsApiValidatorTest {
     private HearingSlotsApiValidator validator;
     @Mock
     private CourtScheduleRepository courtScheduleRepository;
+    @Mock
+    private ReferenceDataCache referenceDataCache;
 
     @BeforeEach
     void setUp() {
         courtScheduleRepository = mock(CourtScheduleRepository.class);
+        referenceDataCache = mock(ReferenceDataCache.class);
         validator = new HearingSlotsApiValidator();
         validator = Mockito.spy(validator);
         setField(validator, "courtScheduleRepository", courtScheduleRepository);
+        setField(validator, "referenceDataCache", referenceDataCache);
     }
 
     /**
@@ -718,6 +726,77 @@ class HearingSlotsApiValidatorTest {
             final JsonObject result = validator.moveHearingToPastDateValidation(request);
             assertFalse(result.isEmpty());
             assertTrue(result.getString(ERROR_MESSAGE).toLowerCase().contains("courtroomid"));
+        }
+    }
+
+    // ─── SPRDT-1673: crownCourtRoomRefusal ───────────────────────────────────
+
+    /* default */
+    @org.junit.jupiter.api.Nested
+    class CrownCourtRoomRefusal {
+
+        private static final String CENTRE_ID = "centre-" + UUID.randomUUID();
+        private static final String ROOM_ID = "room-" + UUID.randomUUID();
+
+        @Test
+        void shouldNotRefuseWhenNoCourtRoomIdSupplied() {
+            // DRAFT request — courtRoomId is absent; must be a no-op regardless of reference data
+            final CrownSearchAndBookRequest request = new CrownSearchAndBookRequest()
+                    .hearingId(UUID.randomUUID().toString())
+                    .courtCentreId(CENTRE_ID)
+                    .hearingDate(LocalDate.of(2026, 9, 1));
+
+            validator.crownCourtRoomRefusal(request); // must not throw
+        }
+
+        @Test
+        void shouldNotRefuseWhenRoomBelongsToNamedCentre() {
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(ROOM_ID, CENTRE_ID))
+                    .thenReturn(Optional.of(mock(CourtRoom.class)));
+
+            final CrownSearchAndBookRequest request = new CrownSearchAndBookRequest()
+                    .hearingId(UUID.randomUUID().toString())
+                    .courtCentreId(CENTRE_ID)
+                    .hearingDate(LocalDate.of(2026, 9, 1))
+                    .courtRoomId(ROOM_ID);
+
+            validator.crownCourtRoomRefusal(request); // must not throw
+        }
+
+        @Test
+        void shouldRefuseWhenRoomDoesNotBelongToNamedCentre() {
+            final String wrongCentreId = "wrong-centre-" + UUID.randomUUID();
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(ROOM_ID, wrongCentreId))
+                    .thenReturn(Optional.empty());
+
+            final CrownSearchAndBookRequest request = new CrownSearchAndBookRequest()
+                    .hearingId(UUID.randomUUID().toString())
+                    .courtCentreId(wrongCentreId)
+                    .hearingDate(LocalDate.of(2026, 9, 1))
+                    .courtRoomId(ROOM_ID);
+
+            final ExtendMultidayHearingException ex = assertThrows(ExtendMultidayHearingException.class,
+                    () -> validator.crownCourtRoomRefusal(request));
+            assertEquals(ExtendMultidayHearingException.ErrorCode.COURTROOM_NOT_FOUND, ex.getErrorCode());
+            assertTrue(ex.getMessage().contains(ROOM_ID));
+            assertTrue(ex.getMessage().contains(wrongCentreId));
+        }
+
+        @Test
+        void shouldRefuseWhenRoomUnknownToReferenceData() {
+            final String unknownRoomId = "unknown-room-" + UUID.randomUUID();
+            when(referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(unknownRoomId, CENTRE_ID))
+                    .thenReturn(Optional.empty());
+
+            final CrownSearchAndBookRequest request = new CrownSearchAndBookRequest()
+                    .hearingId(UUID.randomUUID().toString())
+                    .courtCentreId(CENTRE_ID)
+                    .hearingDate(LocalDate.of(2026, 9, 1))
+                    .courtRoomId(unknownRoomId);
+
+            final ExtendMultidayHearingException ex = assertThrows(ExtendMultidayHearingException.class,
+                    () -> validator.crownCourtRoomRefusal(request));
+            assertEquals(ExtendMultidayHearingException.ErrorCode.COURTROOM_NOT_FOUND, ex.getErrorCode());
         }
     }
 

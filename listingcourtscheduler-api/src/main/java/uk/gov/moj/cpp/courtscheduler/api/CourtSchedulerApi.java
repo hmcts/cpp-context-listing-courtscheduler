@@ -649,6 +649,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
         if (!validationError.isEmpty()) {
             throw new ValidationException(validationError);
         }
+        hearingSlotsApiValidator.crownCourtRoomRefusal(sabRequest);
         final CrownSearchAndBookResponse response = slotsUpdateService.crownSearchAndBook(sabRequest);
         return ResponseEntity.ok(toResponseMap(response));
     }

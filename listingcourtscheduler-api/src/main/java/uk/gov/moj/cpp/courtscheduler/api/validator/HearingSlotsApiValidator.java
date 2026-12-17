@@ -19,6 +19,9 @@ import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.START_DATE_IS_IN_BA
 import org.springframework.web.server.ResponseStatusException;
 // (removed) use java.time.LocalDate directly
 import uk.gov.moj.cpp.courtscheduler.common.Jurisdiction;
+import uk.gov.moj.cpp.courtscheduler.common.service.ReferenceDataCache;
+import uk.gov.moj.cpp.courtscheduler.exception.ExtendMultidayHearingException;
+import uk.gov.moj.cpp.courtscheduler.exception.ExtendMultidayHearingException.ErrorCode;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownSearchAndBookRequest;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.HearingSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
@@ -53,6 +56,9 @@ public class HearingSlotsApiValidator {
 
     @Inject
     private CourtScheduleRepository courtScheduleRepository;
+
+    @Inject
+    private ReferenceDataCache referenceDataCache;
 
     @SuppressWarnings("squid:MethodCyclomaticComplexity")
     public JsonObject getHearingSlotsValidation(final HearingSlotRequestParam hearingSlotRequestParam) {
@@ -220,6 +226,28 @@ public class HearingSlotsApiValidator {
             return getMessage(RequestParameterConstant.COURT_CENTRE.getLabel() + SHOULD_BE_ENTERED);
         }
         return EMPTY_JSON_OBJECT;
+    }
+
+    /**
+     * Throws {@link ExtendMultidayHearingException} with {@code COURTROOM_NOT_FOUND} when a
+     * {@code courtRoomId} is supplied in the request but does not belong to the named
+     * {@code courtCentreId} in reference data (SPRDT-1673).
+     *
+     * <p>When no {@code courtRoomId} is supplied (DRAFT request) the method is a no-op.</p>
+     */
+    public void crownCourtRoomRefusal(final CrownSearchAndBookRequest request) {
+        final String courtRoomId = request.getCourtRoomId();
+        if (courtRoomId == null || courtRoomId.isBlank()) {
+            return;
+        }
+        final String courtCentreId = request.getCourtCentreId();
+        final boolean roomBelongsToCentre = referenceDataCache
+                .getCpCourtRoomByCourtRoomIdAndCourtCentreId(courtRoomId, courtCentreId)
+                .isPresent();
+        if (!roomBelongsToCentre) {
+            throw new ExtendMultidayHearingException(ErrorCode.COURTROOM_NOT_FOUND,
+                    "Courtroom " + courtRoomId + " does not belong to court centre " + courtCentreId);
+        }
     }
 
     /**

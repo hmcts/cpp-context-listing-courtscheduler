@@ -9,6 +9,11 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import org.apache.http.HttpHeaders;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Re-platformed in place: was a static-method WireMock helper using
  * {@code uk.gov.justice.service.wiremock.testutil.InternalEndpointMockUtils} and the
@@ -157,6 +162,54 @@ public class StubUtil {
                         .withStatus(200)
                         .withHeader(HttpHeaders.CONTENT_TYPE, CP_COURTROOMS_QUERY_MEDIA_TYPE)
                         .withBody(getPayload(responsePath))));
+    }
+
+    /**
+     * Registers a priority-1 stub that makes {@code courtRoomId} appear as a valid room for
+     * {@code courtCentreId} in the CP courtrooms reference-data endpoint. Use in tests that supply
+     * a {@code courtRoomId} on the crown search-and-book request so the new COURTROOM_NOT_FOUND
+     * validation (SPRDT-1673) passes before the main booking logic runs.
+     */
+    public static void stubCpCourtRoomAtCentre(final String courtCentreId, final String courtRoomId) {
+        stubCpCourtRoomsAtCentres(List.of(Map.entry(courtCentreId, courtRoomId)));
+    }
+
+    /**
+     * Registers a priority-1 stub that makes each (centreId, roomId) pair appear valid in the
+     * CP courtrooms endpoint. Useful when a single test needs rooms at multiple centres or
+     * multiple rooms at the same centre.
+     */
+    public static void stubCpCourtRoomsAtCentres(final List<Map.Entry<String, String>> pairs) {
+        final Map<String, List<String>> byCentre = new LinkedHashMap<>();
+        for (final Map.Entry<String, String> pair : pairs) {
+            byCentre.computeIfAbsent(pair.getKey(), k -> new ArrayList<>()).add(pair.getValue());
+        }
+        final StringBuilder sb = new StringBuilder("{\"organisationunits\":[");
+        boolean firstOu = true;
+        for (final Map.Entry<String, List<String>> entry : byCentre.entrySet()) {
+            if (!firstOu) {
+                sb.append(",");
+            }
+            sb.append("{\"id\":\"").append(entry.getKey()).append("\",\"oucode\":\"STUB00\",\"courtrooms\":[");
+            boolean firstRoom = true;
+            for (final String roomId : entry.getValue()) {
+                if (!firstRoom) {
+                    sb.append(",");
+                }
+                sb.append("{\"id\":\"").append(roomId)
+                  .append("\",\"courtroomId\":1,\"courtroomName\":\"Stub Room\",\"venueName\":\"Stub Court\",\"venueId\":1}");
+                firstRoom = false;
+            }
+            sb.append("]}");
+            firstOu = false;
+        }
+        sb.append("]}");
+        CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(QUERY_RELATIVE_URL_CP_COURTROOMS))
+                .atPriority(1)
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader(HttpHeaders.CONTENT_TYPE, CP_COURTROOMS_QUERY_MEDIA_TYPE)
+                        .withBody(sb.toString())));
     }
 
     public static StubMapping stubGetUserDetails(final String userId, final String organisationId, final String fileName) {

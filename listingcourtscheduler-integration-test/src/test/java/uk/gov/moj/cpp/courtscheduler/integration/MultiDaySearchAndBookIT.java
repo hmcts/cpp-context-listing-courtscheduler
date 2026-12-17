@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.stubCpCourtRoomAtCentre;
 
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
@@ -478,6 +479,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSession(day3, mainRoomId, BTY, CENTRE_A, OU_A, false, false, 360);
         databaseSeeder.insertAllocatedListing(allocatedListing(day1Id, hearingId, 360));
         databaseSeeder.insertAllocatedListing(allocatedListing(day2Id, hearingId, 360));
+        stubCpCourtRoomAtCentre(CENTRE_A, mainRoomId);
 
         final Response response = callCrown(day1Id, CENTRE_A, ANCHOR_MONDAY, day3, mainRoomId, 1080, hearingId);
 
@@ -500,6 +502,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         final String day3SameTypeId = seedSession(day3, mainRoomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
         databaseSeeder.insertAllocatedListing(allocatedListing(day1Id, hearingId, 360));
         databaseSeeder.insertAllocatedListing(allocatedListing(day2Id, hearingId, 360));
+        stubCpCourtRoomAtCentre(CENTRE_A, mainRoomId);
 
         final Response response = callCrown(day1Id, CENTRE_A, ANCHOR_MONDAY, day3, mainRoomId, 1080, hearingId);
 
@@ -551,6 +554,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSession(day2, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
         final String otherTypeAnchorId = seedSession(ANCHOR_MONDAY, roomId, BTY, CENTRE_A, OU_A, false, false, 360);
         databaseSeeder.insertAllocatedListing(allocatedListing(bookedId, hearingId, 60));
+        stubCpCourtRoomAtCentre(CENTRE_A, roomId);
 
         final Response response = callCrown(otherTypeAnchorId, CENTRE_A, ANCHOR_MONDAY, day2, roomId, 720, hearingId);
 
@@ -569,6 +573,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         databaseSeeder.insertAllocatedListing(allocatedListing(day1Id, hearingId, 360));
         databaseSeeder.insertAllocatedListing(allocatedListing(day2Id, hearingId, 360));
         final String newAnchorId = seedSession(newMonday, roomId, BTX_2, CENTRE_A, OU_A, false, false, 360);
+        stubCpCourtRoomAtCentre(CENTRE_A, roomId);
 
         final Response response = callCrown(newAnchorId, CENTRE_A, newMonday, newMonday.plusDays(1), roomId, 720, hearingId);
 
@@ -589,6 +594,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSession(ANCHOR_MONDAY.plusDays(1), otherRoom, BTX_2, centre, OU_A, false, false, 360);
         final String namedDay1 = seedSession(ANCHOR_MONDAY, namedRoom, BTX_2, centre, OU_A, false, false, 360);
         final String namedDay2 = seedSession(ANCHOR_MONDAY.plusDays(1), namedRoom, BTX_2, centre, OU_A, false, false, 360);
+        stubCpCourtRoomAtCentre(centre, namedRoom);
 
         final Response response = postCrown(noAnchorPayload(centre, ANCHOR_MONDAY, ANCHOR_MONDAY.plusDays(1), namedRoom, 720), hearingId);
 
@@ -614,6 +620,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSession(newMonday.plusDays(1), otherRoom, BTX_2, centre, OU_A, false, false, 360);
         final String namedDay1 = seedSession(newMonday, namedRoom, BTX_2, centre, OU_A, false, false, 360);
         final String namedDay2 = seedSession(newMonday.plusDays(1), namedRoom, BTX_2, centre, OU_A, false, false, 360);
+        stubCpCourtRoomAtCentre(centre, namedRoom);
 
         final Response response = postCrown(noAnchorPayload(centre, newMonday, newMonday.plusDays(1), namedRoom, 720), hearingId);
 
@@ -638,6 +645,8 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSession(newMonday.plusDays(1), otherRoom, BTX_2, centre, OU_A, false, false, 360);
         seedSession(newMonday, namedRoom, BTX_2, centre, OU_A, true, false, 360);
         seedSession(newMonday.plusDays(1), namedRoom, BTX_2, centre, OU_A, true, false, 360);
+        // Room check passes (courtroom IS at the centre); the 422 is due to only DRAFT sessions existing.
+        stubCpCourtRoomAtCentre(centre, namedRoom);
 
         final Response response = postCrown(noAnchorPayload(centre, newMonday, newMonday.plusDays(1), namedRoom, 720), hearingId);
 
@@ -659,6 +668,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         final String fullDay3Id = seedSession(day3, roomId, BTX_2, CENTRE_A, OU_A, false, false, 359);
         databaseSeeder.insertAllocatedListing(allocatedListing(day1Id, hearingId, 360));
         databaseSeeder.insertAllocatedListing(allocatedListing(day2Id, hearingId, 360));
+        stubCpCourtRoomAtCentre(CENTRE_A, roomId);
 
         final Response response = callCrown(day1Id, CENTRE_A, ANCHOR_MONDAY, day3, roomId, 1080, hearingId);
 
@@ -680,6 +690,7 @@ class MultiDaySearchAndBookIT extends AbstractIT {
         seedSlotBasedSession(day3, roomId);
         databaseSeeder.insertAllocatedListing(allocatedListing(day1Id, hearingId, 360));
         databaseSeeder.insertAllocatedListing(allocatedListing(day2Id, hearingId, 360));
+        stubCpCourtRoomAtCentre(CENTRE_A, roomId);
 
         final Response response = callCrown(day1Id, CENTRE_A, ANCHOR_MONDAY, day3, roomId, 1080, hearingId);
 

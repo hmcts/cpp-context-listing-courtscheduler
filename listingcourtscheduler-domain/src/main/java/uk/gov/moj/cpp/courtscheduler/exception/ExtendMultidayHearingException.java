@@ -12,7 +12,8 @@ public class ExtendMultidayHearingException extends RuntimeException {
         NO_EXISTING_ALLOCATION,
         START_DATE_CHANGE_NOT_ALLOWED,
         NO_AVAILABILITY,
-        INVALID_DATE_RANGE
+        INVALID_DATE_RANGE,
+        COURTROOM_NOT_FOUND
     }
 
     private final ErrorCode errorCode;
