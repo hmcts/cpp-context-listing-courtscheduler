@@ -319,7 +319,6 @@ class SlotsUpdateServiceTest {
         verifyNoMoreInteractions(courtScheduleRepository);
     }
 
-    /* default */
     private static CourtRoom referenceDataCourtRoom(final String courtRoomId) {
         return new CourtRoom()
                 .id(courtRoomId)
@@ -330,6 +329,7 @@ class SlotsUpdateServiceTest {
                 .oucodeL2Code(REF_OPERATIONAL_UNIT);
     }
 
+    /* default */
     @Nested
     class AreConsecutiveBusinessDays {
 
