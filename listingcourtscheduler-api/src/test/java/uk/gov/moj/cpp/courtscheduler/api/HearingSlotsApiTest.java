@@ -59,7 +59,7 @@ class HearingSlotsApiTest {
         givenAccept(GET_HEARING_SLOTS_ACCEPT);
         when(slotsSearchService.searchWithMinAvailableSlots(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
 
-        getHearingSlots(MIN_AVAILABLE_SLOTS);
+        callGetHearingSlots(MIN_AVAILABLE_SLOTS);
 
         final ArgumentCaptor<HearingSlotRequestParam> param = ArgumentCaptor.forClass(HearingSlotRequestParam.class);
         verify(slotsSearchService).searchWithMinAvailableSlots(param.capture());
@@ -72,7 +72,7 @@ class HearingSlotsApiTest {
         givenAccept(GET_HEARING_SLOTS_ACCEPT);
         when(slotsSearchService.search(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
 
-        getHearingSlots(null);
+        callGetHearingSlots(null);
 
         final ArgumentCaptor<HearingSlotRequestParam> param = ArgumentCaptor.forClass(HearingSlotRequestParam.class);
         verify(slotsSearchService).search(param.capture());
@@ -85,7 +85,7 @@ class HearingSlotsApiTest {
         givenAccept(GET_HEARING_IDS_ACCEPT);
         when(allocatedListingService.getHearingIds(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
 
-        getHearingSlots(MIN_AVAILABLE_SLOTS);
+        callGetHearingSlots(MIN_AVAILABLE_SLOTS);
 
         verify(allocatedListingService).getHearingIds(any());
         verifyNoInteractions(slotsSearchService);
@@ -98,7 +98,7 @@ class HearingSlotsApiTest {
         givenAcceptAndMinAvailableSlots(GET_HEARING_SLOTS_ACCEPT, raw);
 
         final ValidationException thrown = assertThrows(ValidationException.class,
-                () -> getHearingSlots(MIN_AVAILABLE_SLOTS));
+                () -> callGetHearingSlots(MIN_AVAILABLE_SLOTS));
 
         assertEquals("minAvailableSlots must be a whole number", thrown.getErrors().getString("errorMessage"));
         verifyNoInteractions(slotsSearchService, validator);
@@ -111,12 +111,13 @@ class HearingSlotsApiTest {
         givenAcceptAndMinAvailableSlots(GET_HEARING_SLOTS_ACCEPT, raw);
         when(slotsSearchService.searchWithMinAvailableSlots(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
 
-        getHearingSlots(MIN_AVAILABLE_SLOTS);
+        callGetHearingSlots(MIN_AVAILABLE_SLOTS);
 
         verify(validator).getHearingSlotsValidation(any());
     }
 
-    private void getHearingSlots(final Integer minAvailableSlots) {
+    // LPT-2770: named as an action, not a getter (PMD LinguisticNaming)
+    private void callGetHearingSlots(final Integer minAvailableSlots) {
         when(validator.getHearingSlotsValidation(any())).thenReturn(JsonValue.EMPTY_JSON_OBJECT);
         api.getHearingSlots("ADULT", "2027-01-11", "2027-01-11", "10", "1", "MAGISTRATES", null, null,
                 "B01LY00", null, null, null, null, "true", null, null, null, "FINAL", minAvailableSlots);

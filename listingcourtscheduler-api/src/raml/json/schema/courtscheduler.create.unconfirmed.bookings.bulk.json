@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "description": "LPT-2770 Part A: POST /unconfirmedBookings/bulk request. Holds up to numberOfSlots slots in one session, one booking id per slot. Idempotent on requestId.",
+  "type": "object",
+  "properties": {
+    "requestId": {
+      "description": "Idempotency key. A UUID is recommended; any non-blank string of at most 100 characters is accepted.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 100
+    },
+    "courtScheduleId": {
+      "description": "The session to hold slots in.",
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 100
+    },
+    "hearingStartTime": {
+      "description": "ISO-8601 date-time with an offset or Z; its UTC date must be the session's date.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "duration": {
+      "description": "Minutes. Ignored for slot-based sessions; required, and 1 or more, for duration-based sessions. null is the same as absent.",
+      "type": ["integer", "null"]
+    },
+    "numberOfSlots": {
+      "description": "How many slots to hold, 1 to 100. Fewer are granted when the session fills up.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    }
+  },
+  "required": [
+    "requestId",
+    "courtScheduleId",
+    "hearingStartTime",
+    "numberOfSlots"
+  ]
+}

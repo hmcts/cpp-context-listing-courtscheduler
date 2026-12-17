@@ -13,15 +13,20 @@ import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+
+import jakarta.persistence.LockModeType;
 
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -153,6 +158,16 @@ public interface CourtScheduleRepository
 
     @Query("SELECT cs FROM CourtSchedule cs WHERE cs.id IN :courtScheduleIds")
     List<CourtSchedule> findByCourtScheduleIds(@Param("courtScheduleIds") List<String> courtScheduleIds);
+
+    /**
+     * LPT-2770 Part A: the session row, locked until the caller's transaction ends. Bulk reserve only.
+     * On Postgres PESSIMISTIC_WRITE is {@code SELECT ... FOR NO KEY UPDATE}. MANDATORY: without a
+     * transaction the lock would be released at once. No active filter: the caller decides.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query("SELECT cs FROM CourtSchedule cs WHERE cs.courtScheduleId = :id")
+    Optional<CourtSchedule> findByIdForUpdate(@Param("id") String courtScheduleId);
 
     @Query("SELECT cs FROM CourtSchedule cs WHERE cs.courtRoomId = :courtRoomId " +
             "AND cs.sessionDate >= :startDate AND cs.sessionDate <= :endDate " +

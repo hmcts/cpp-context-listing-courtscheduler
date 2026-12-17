@@ -13,6 +13,7 @@ import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.StringReader;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -30,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.owasp.encoder.Encode;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,6 +39,7 @@ import uk.gov.moj.cpp.courtscheduler.api.converter.ListHearingSlotConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.MiFilterCriteriaRequestParamConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.ProvisionalSlotConverter;
 import uk.gov.moj.cpp.courtscheduler.api.converter.ValidateSessionAvailabilityRequestParamConverter;
+import uk.gov.moj.cpp.courtscheduler.api.service.BulkReservationOutcome;
 import uk.gov.moj.cpp.courtscheduler.api.service.CourtScheduleRoomSanitiser;
 import uk.gov.moj.cpp.courtscheduler.api.service.MiService;
 import uk.gov.moj.cpp.courtscheduler.api.service.ProvisionalBookingService;
@@ -68,12 +71,15 @@ import uk.gov.moj.cpp.courtscheduler.openapi.model.CreateSessionRequestParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Session;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.SessionsParam;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtScheduleDeleteResponse;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateUnconfirmedBookingsBulk;
+import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateUnconfirmedBookingsBulkResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerGetCourtSchedule;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerQueryBookingStatus;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerReleaseUnconfirmedBookings;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerSearchCourtSchedulesByIdResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.CrownSearchAndBookRequest;
 import uk.gov.moj.cpp.courtscheduler.domain.BookedPastSession;
+import uk.gov.moj.cpp.courtscheduler.domain.utils.DateUtils;
 import uk.gov.moj.cpp.courtscheduler.domain.CrownSearchAndBookResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.ListHearingSlotsResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.MagsSearchAndBookRequest;
@@ -143,6 +149,11 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     private static final String MOVE_TO_PAST_DATE_SOURCE = "MOVE_TO_PAST_DATE";
     // main: a multi-day move books a full court day per sitting day
     private static final int MULTI_DAY_DURATION_MINUTES = 360;
+    // LPT-2770 Part A: numberOfSlots range of POST /unconfirmedBookings/bulk (also "maximum" in both schemas).
+    private static final int MAX_SLOTS_PER_BULK_REQUEST = 100;
+    // LPT-2770 Part A: longest requestId / courtScheduleId accepted (the VARCHAR(100) columns).
+    private static final int MAX_BULK_ID_LENGTH = 100;
+    private static final int UNPROCESSABLE_ENTITY = 422;
 
     // --- shared infrastructure
     private final ObjectMapper objectMapper;
@@ -994,5 +1005,82 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
                 Encode.forJava(String.valueOf(bookingIds)), Encode.forJava(String.valueOf(body.getReason())));
         provisionalBookingService.releaseUnconfirmedBookings(bookingIds, body.getReason());
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
+    }
+
+    /**
+     * LPT-2770 Part A: POST /unconfirmedBookings/bulk - holds up to numberOfSlots slots in one
+     * session, one booking id per slot, in one transaction. Refusals come back from the service as
+     * values and are turned into 4xx here, after the transaction has committed or rolled back.
+     *
+     * <p>Deliberate catch: any exception from the service is a server fault, since refusals are
+     * values. Unwrapped, GlobalExceptionHandler would answer 400 for a NullPointerException,
+     * IllegalArgumentException or IndexOutOfBoundsException, and the consumer does not replay a
+     * 400. Wrapped in IllegalStateException it reaches the catch-all: 500, logged with its cause.
+     * This class has no {@code @Transactional}, so by the time the catch runs the service's proxy
+     * has already rolled back.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    @Override
+    public ResponseEntity<CourtschedulerCreateUnconfirmedBookingsBulkResponse> postCreateUnconfirmedBookingsBulk(
+            final CourtschedulerCreateUnconfirmedBookingsBulk body) {
+        final String problem = bulkRequestProblem(body);
+        if (problem != null) {
+            throw new ValidationException(Json.createObjectBuilder().add(ERROR_MESSAGE, problem).build());
+        }
+        LOG.info("courtscheduler.create.unconfirmed.bookings.bulk requestId={} courtScheduleId={} numberOfSlots={}",
+                Encode.forJava(body.getRequestId()), Encode.forJava(body.getCourtScheduleId()), body.getNumberOfSlots());
+        final BulkReservationOutcome outcome;
+        try {
+            outcome = provisionalBookingService.bookUnconfirmedBookingsInBulk(body);
+        } catch (final RuntimeException fault) {
+            throw new IllegalStateException("Bulk reservation failed for requestId " + Encode.forJava(body.getRequestId()), fault);
+        }
+        return switch (outcome.status()) {
+            case GRANTED, REPLAYED -> ResponseEntity.ok(
+                    new CourtschedulerCreateUnconfirmedBookingsBulkResponse().bookingIds(new ArrayList<>(outcome.bookingIds())));
+            case INVALID -> throw new ValidationException(
+                    Json.createObjectBuilder().add(ERROR_MESSAGE, outcome.detail()).build());
+            case SESSION_FULL, SESSION_NOT_AVAILABLE, SESSION_NOT_SUPPORTED, REQUEST_ID_REUSED -> throw new ResponseStatusException(
+                    HttpStatusCode.valueOf(UNPROCESSABLE_ENTITY), outcome.status().name());
+        };
+    }
+
+    /**
+     * LPT-2770 Part A: the request rules the controller owns, repeated from the schema because the
+     * schema filter passes a request through when it cannot load the schema or the body is empty.
+     * Null when valid. Integer types are checked earlier by {@link BulkBookingRequestBodyAdvice}.
+     */
+    private static String bulkRequestProblem(final CourtschedulerCreateUnconfirmedBookingsBulk body) {
+        final String idProblem = bulkIdProblem("requestId", body.getRequestId());
+        if (idProblem != null) {
+            return idProblem;
+        }
+        final String sessionProblem = bulkIdProblem("courtScheduleId", body.getCourtScheduleId());
+        if (sessionProblem != null) {
+            return sessionProblem;
+        }
+        if (StringUtils.isBlank(body.getHearingStartTime())) {
+            return "hearingStartTime is required";
+        }
+        try {
+            DateUtils.toOffsetDateTime(body.getHearingStartTime());
+        } catch (final DateTimeException unparseable) {
+            return "hearingStartTime is not an ISO-8601 date-time with an offset";
+        }
+        final Integer numberOfSlots = body.getNumberOfSlots();
+        if (numberOfSlots == null || numberOfSlots < 1 || numberOfSlots > MAX_SLOTS_PER_BULK_REQUEST) {
+            return "numberOfSlots must be between 1 and " + MAX_SLOTS_PER_BULK_REQUEST;
+        }
+        return null;
+    }
+
+    private static String bulkIdProblem(final String field, final String value) {
+        if (StringUtils.isBlank(value) || value.length() > MAX_BULK_ID_LENGTH) {
+            return field + " must be non-blank and at most " + MAX_BULK_ID_LENGTH + " characters";
+        }
+        if (value.indexOf('\0') >= 0) {
+            return field + " must not contain a NUL character";
+        }
+        return null;
     }
 }

@@ -57,6 +57,8 @@ public class StubUtil {
     private static final String JUDICIARY_SPECIALISMS_QUERY_MEDIA_TYPE      = "application/vnd.referencedata.query.judiciary-specialisms+json";
     private static final String CP_COURTROOMS_QUERY_MEDIA_TYPE              = "application/vnd.referencedata.ou-courtrooms+json";
     private static final String USER_PERMISSIONS_MEDIA_TYPE                 = "application/vnd.usersgroups.get-logged-in-user-permissions+json";
+    // LPT-2770: shared header name (PMD AvoidDuplicateLiterals)
+    private static final String CPPID_HEADER = "CPPID";
     private static final String LISTING_COMMAND_HEARINGS_PATH = "/listing-command-api/command/api/rest/listing/hearings";
     private static final String CHANGE_JUDICIARY_FOR_HEARINGS_MEDIA_TYPE =
             "application/vnd.listing.command.change-judiciary-for-hearings+json";
@@ -75,7 +77,7 @@ public class StubUtil {
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("ID", userId)
-                        .withHeader("CPPID", randomUUID().toString())
+                        .withHeader(CPPID_HEADER, randomUUID().toString())
                         .withHeader(HttpHeaders.CONTENT_TYPE, USER_PERMISSIONS_MEDIA_TYPE)
                         .withBody(getPayload("usersgroups.user-permissions.json"))));
     }
@@ -92,7 +94,7 @@ public class StubUtil {
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("ID", userId)
-                        .withHeader("CPPID", randomUUID().toString())
+                        .withHeader(CPPID_HEADER, randomUUID().toString())
                         .withHeader(HttpHeaders.CONTENT_TYPE, USER_PERMISSIONS_MEDIA_TYPE)
                         .withBody("{\"groups\":[{\"groupId\":\"g-sys\",\"groupName\":\"SYSTEM_USERS\",\"prosecutingAuthority\":null}],"
                                 + "\"switchableRoles\":[],"
@@ -104,9 +106,27 @@ public class StubUtil {
         CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(USERS_GROUPS_PATH + "/" + userId + "/groups"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
-                        .withHeader("CPPID", randomUUID().toString())
+                        .withHeader(CPPID_HEADER, randomUUID().toString())
                         .withHeader(HttpHeaders.CONTENT_TYPE, "application/json")
                         .withBody(getPayload("stub-data/usersgroups.get-groups-by-user.json"))));
+    }
+
+    /**
+     * LPT-2770 Part A: a user whose only group is {@code groupName} and who has no permissions -
+     * e.g. "System Users", the name real users-groups gives the system group, which only the bulk
+     * reservation rule accepts.
+     */
+    public static void setupUserWithOnlyGroup(final String userId, final String groupName) {
+        CLIENT.register(WireMock.get(WireMock.urlPathEqualTo(USERS_PERMISSIONS_PATH))
+                .withHeader("CJSCPPUID", WireMock.equalTo(userId))
+                .atPriority(1)
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("ID", userId)
+                        .withHeader(CPPID_HEADER, randomUUID().toString())
+                        .withHeader(HttpHeaders.CONTENT_TYPE, USER_PERMISSIONS_MEDIA_TYPE)
+                        .withBody("{\"groups\":[{\"groupId\":\"g-lpt-2770\",\"groupName\":\"" + groupName
+                                + "\",\"prosecutingAuthority\":null}],\"switchableRoles\":[],\"permissions\":[]}")));
     }
 
     public static StubMapping stubGetReferenceDataRotaBusinessTypes(final String responsePath) {

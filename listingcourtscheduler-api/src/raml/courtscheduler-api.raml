@@ -518,6 +518,33 @@ protocols: [ HTTP, HTTPS ]
             example: !include json/courtscheduler.get.unconfirmed.booking.json
             schema:  !include json/schema/courtscheduler.get.unconfirmed.booking.json
 
+/unconfirmedBookings/bulk:
+  post:
+    description:  |
+      LPT-2770 Part A (CRA-468). Holds up to numberOfSlots slots in one session, one new booking id
+      per slot, in one transaction, and answers with the ids in grant order. Fewer ids than asked
+      means the session filled up. Each id is an ordinary unconfirmed hold: status, re-hold at
+      share, release and confirm work on it as on a POST /unconfirmedBooking id. Idempotent on
+      requestId: the same requestId and body answers the stored ids and holds nothing new; the
+      same requestId with a different body is refused. Refusals hold nothing and answer 422 with
+      {"error": "<CODE>"}, CODE exactly one of SESSION_FULL, SESSION_NOT_AVAILABLE,
+      SESSION_NOT_SUPPORTED, REQUEST_ID_REUSED. An invalid body answers 400.
+      ...
+        (mapping):
+            requestType: application/vnd.courtscheduler.create.unconfirmed.bookings.bulk+json
+            name: courtscheduler.create.unconfirmed.bookings.bulk
+      ...
+    body:
+      application/vnd.courtscheduler.create.unconfirmed.bookings.bulk+json:
+        schema:  !include json/schema/courtscheduler.create.unconfirmed.bookings.bulk.json
+        example:  !include json/courtscheduler.create.unconfirmed.bookings.bulk.json
+    responses:
+      200:
+        body:
+          application/vnd.courtscheduler.create.unconfirmed.bookings.bulk.response+json:
+            example: !include json/courtscheduler.create.unconfirmed.bookings.bulk.response.json
+            schema:  !include json/schema/courtscheduler.create.unconfirmed.bookings.bulk.response.json
+
 /unconfirmedBooking/status:
   post:
     description:  |
