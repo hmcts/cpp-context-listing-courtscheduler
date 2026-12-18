@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.3.xsd">
+
+    <changeSet id="058" author="system" logicalFilePath="058-add-unique-constraint-judiciary-unavailability.xml">
+        <preConditions onFail="WARN">
+            <sqlCheck expectedResult="0">
+                SELECT COUNT(*) FROM (
+                    SELECT availability_rule_id, from_date, to_date
+                    FROM judiciary_unavailability
+                    GROUP BY availability_rule_id, from_date, to_date
+                    HAVING COUNT(*) > 1
+                ) duplicates
+            </sqlCheck>
+        </preConditions>
+        <addUniqueConstraint tableName="judiciary_unavailability"
+                             columnNames="availability_rule_id,from_date,to_date"
+                             constraintName="uq_judiciary_unavailability_rule_period"/>
+        <rollback>
+            <dropUniqueConstraint tableName="judiciary_unavailability"
+                                  constraintName="uq_judiciary_unavailability_rule_period"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
