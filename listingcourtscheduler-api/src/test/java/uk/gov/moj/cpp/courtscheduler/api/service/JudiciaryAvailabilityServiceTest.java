@@ -764,7 +764,7 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
-    void shouldPreserveExistingUnavailabilityIdAndUpdateReasonOnUpdate() {
+    void shouldReplaceUnavailabilityWithFreshRowWhenSameDateRangeResentWithNewReasonOnUpdate() {
         final String ruleId = randomUUID().toString();
 
         final LocalDate from = LocalDate.of(2026, 1, 1);
@@ -776,7 +776,7 @@ class JudiciaryAvailabilityServiceTest {
                 Arrays.asList(AvailabilityDayOfWeek.MONDAY));
         existingRule.setId(ruleId);
         createUnavailableRule(existingRule, unavailFrom, unavailTo);
-        final String existingUnavailabilityId = existingRule.getUnavailabilities().get(0).getId();
+        final String oldUnavailabilityId = existingRule.getUnavailabilities().get(0).getId();
 
         final JudiciaryUnavailability sameRangeNewReason = new JudiciaryUnavailability();
         sameRangeNewReason.setStartDate(unavailFrom);
@@ -800,8 +800,13 @@ class JudiciaryAvailabilityServiceTest {
         verify(repository).save(captor.capture());
         final JudiciaryAvailabilityRule saved = captor.getValue();
         assertThat(saved.getUnavailabilities().size(), is(1));
-        assertThat("Existing unavailability ID should be preserved (in-place update, not re-created)",
-                saved.getUnavailabilities().get(0).getId(), is(existingUnavailabilityId));
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability savedEntry =
+                saved.getUnavailabilities().get(0);
+        assertThat(savedEntry.getFromDate(), is(unavailFrom));
+        assertThat(savedEntry.getToDate(), is(unavailTo));
+        assertThat(savedEntry.getReason(), is(uk.gov.moj.cpp.courtscheduler.domain.UnavailabilityReason.SICK_LEAVE));
+        assertFalse(oldUnavailabilityId.equals(savedEntry.getId()),
+                "Clear-and-replace assigns a fresh UUID; the old row is orphan-deleted by JPA");
     }
 
     @Test
