@@ -146,15 +146,7 @@ public class JudiciaryAvailabilityService {
                         mergedUnavailabilities.add(existingEntry);
                     } else {
                         // New period — create entity and queue for deactivation
-                        final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability newEntry =
-                                new uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability();
-                        newEntry.setId(randomUUID().toString());
-                        newEntry.setRule(entity);
-                        newEntry.setFromDate(wireEntry.getStartDate());
-                        newEntry.setToDate(wireEntry.getEndDate());
-                        newEntry.setReason(wireEntry.getReason() == null ? null
-                                : UnavailabilityReason.valueOf(wireEntry.getReason()));
-                        mergedUnavailabilities.add(newEntry);
+                        mergedUnavailabilities.add(newUnavailabilityEntity(wireEntry, entity));
                         newlyAddedUnavailabilities.add(wireEntry);
                     }
                 }
@@ -708,6 +700,20 @@ public class JudiciaryAvailabilityService {
             LOGGER.warn("Ignoring unrecognised repeatDays value '{}': {}", Encode.forJava(dayOfWeek), e.getMessage());
             return Optional.empty();
         }
+    }
+
+    // A distinct entity is required per new unavailability period — cannot be shared or hoisted.
+    private uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability newUnavailabilityEntity(
+            final JudiciaryUnavailability wireEntry,
+            final JudiciaryAvailabilityRule rule) {
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability entry =
+                new uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability();
+        entry.setId(randomUUID().toString());
+        entry.setRule(rule);
+        entry.setFromDate(wireEntry.getStartDate());
+        entry.setToDate(wireEntry.getEndDate());
+        entry.setReason(wireEntry.getReason() == null ? null : UnavailabilityReason.valueOf(wireEntry.getReason()));
+        return entry;
     }
 
     /**
