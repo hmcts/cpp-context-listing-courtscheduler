@@ -117,49 +117,29 @@ public class JudiciaryAvailabilityService {
         entity.getRepeatDays().clear();
         entity.getRepeatDays().addAll(convertRepeatDaysToEntity(request.getRepeatDays()));
 
-        // Build index of existing unavailabilities by date-range key for in-place merging
-        final Map<String, uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability> existingByPeriod =
-                entity.getUnavailabilities() == null || entity.getUnavailabilities().isEmpty()
-                        ? Map.of()
-                        : entity.getUnavailabilities().stream()
-                                .filter(u -> u.getFromDate() != null && u.getToDate() != null)
-                                .collect(Collectors.toMap(
-                                        u -> u.getFromDate() + "_" + u.getToDate(),
-                                        u -> u,
-                                        (a, b) -> a));
+        // Snapshot existing period keys before clearing so we can identify newly added periods
+        final Set<String> existingPeriodKeys = entity.getUnavailabilities() == null || entity.getUnavailabilities().isEmpty()
+                ? Set.of()
+                : entity.getUnavailabilities().stream()
+                        .filter(u -> u.getFromDate() != null && u.getToDate() != null)
+                        .map(u -> u.getFromDate() + "_" + u.getToDate())
+                        .collect(Collectors.toSet());
 
-        // Merge: preserve existing entries in-place, create entities for new periods only
-        final List<uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability> mergedUnavailabilities =
-                new ArrayList<>();
-        final List<JudiciaryUnavailability> newlyAddedUnavailabilities = new ArrayList<>();
-
-        if (request.getUnavailabilities() != null) {
-            for (final JudiciaryUnavailability wireEntry : request.getUnavailabilities()) {
-                if (wireEntry.getStartDate() != null && wireEntry.getEndDate() != null) {
-                    final String periodKey = wireEntry.getStartDate() + "_" + wireEntry.getEndDate();
-                    final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability existingEntry =
-                            existingByPeriod.get(periodKey);
-                    if (existingEntry != null) {
-                        // Existing period — update reason in place (preserves ID and audit timestamps)
-                        existingEntry.setReason(wireEntry.getReason() == null ? null
-                                : UnavailabilityReason.valueOf(wireEntry.getReason()));
-                        mergedUnavailabilities.add(existingEntry);
-                    } else {
-                        // New period — create entity and queue for deactivation
-                        mergedUnavailabilities.add(newUnavailabilityEntity(wireEntry, entity));
-                        newlyAddedUnavailabilities.add(wireEntry);
-                    }
-                }
-            }
-        }
-
-        // Replace collection: JPA orphan removal deletes entries absent from mergedUnavailabilities
+        // Update unavailabilities (optional field - clear existing to handle orphan removal properly)
         if (entity.getUnavailabilities() == null) {
-            entity.setUnavailabilities(mergedUnavailabilities);
+            entity.setUnavailabilities(new ArrayList<>());
         } else {
             entity.getUnavailabilities().clear();
-            entity.getUnavailabilities().addAll(mergedUnavailabilities);
         }
+        entity.getUnavailabilities().addAll(convertUnavailabilitiesToEntity(request.getUnavailabilities(), entity));
+
+        // Identify newly added unavailability periods for session deactivation
+        final List<JudiciaryUnavailability> newlyAddedUnavailabilities = request.getUnavailabilities() == null
+                ? List.of()
+                : request.getUnavailabilities().stream()
+                        .filter(u -> u.getStartDate() != null && u.getEndDate() != null)
+                        .filter(u -> !existingPeriodKeys.contains(u.getStartDate() + "_" + u.getEndDate()))
+                        .toList();
 
         repository.save(entity);
         LOGGER.info("Updated judiciary availability rule with id: {} and {} unavailabilities",
@@ -700,20 +680,6 @@ public class JudiciaryAvailabilityService {
             LOGGER.warn("Ignoring unrecognised repeatDays value '{}': {}", Encode.forJava(dayOfWeek), e.getMessage());
             return Optional.empty();
         }
-    }
-
-    // A distinct entity is required per new unavailability period — cannot be shared or hoisted.
-    private uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability newUnavailabilityEntity(
-            final JudiciaryUnavailability wireEntry,
-            final JudiciaryAvailabilityRule rule) {
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability entry =
-                new uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability();
-        entry.setId(randomUUID().toString());
-        entry.setRule(rule);
-        entry.setFromDate(wireEntry.getStartDate());
-        entry.setToDate(wireEntry.getEndDate());
-        entry.setReason(wireEntry.getReason() == null ? null : UnavailabilityReason.valueOf(wireEntry.getReason()));
-        return entry;
     }
 
     /**
