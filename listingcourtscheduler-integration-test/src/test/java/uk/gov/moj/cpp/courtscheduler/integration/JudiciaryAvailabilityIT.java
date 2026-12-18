@@ -1952,8 +1952,11 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                         AvailabilityDayOfWeek.WEDNESDAY, AvailabilityDayOfWeek.THURSDAY,
                         AvailabilityDayOfWeek.FRIDAY));
 
+        // Both assignments are intentionally left active: the rule is seeded via direct DB insert
+        // (bypassing the create service), so no deactivation has fired yet. This isolates the
+        // UPDATE path — verifying that re-sending an existing unavailability does not re-deactivate.
         assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId1),
-                "cs1 should be active before update");
+                "cs1 should be active before update (seeded directly, create service not invoked)");
         assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId2),
                 "cs2 should be active before update");
 

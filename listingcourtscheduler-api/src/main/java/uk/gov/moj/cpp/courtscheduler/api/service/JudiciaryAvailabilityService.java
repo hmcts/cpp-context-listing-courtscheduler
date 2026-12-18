@@ -118,9 +118,9 @@ public class JudiciaryAvailabilityService {
         entity.getRepeatDays().addAll(convertRepeatDaysToEntity(request.getRepeatDays()));
 
         // Build index of existing unavailabilities by date-range key for in-place merging
-        final Map<String, uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability> existingByPeriod =
+        final var existingByPeriod =
                 entity.getUnavailabilities() == null || entity.getUnavailabilities().isEmpty()
-                        ? Map.of()
+                        ? Map.<String, uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability>of()
                         : entity.getUnavailabilities().stream()
                                 .filter(u -> u.getFromDate() != null && u.getToDate() != null)
                                 .collect(Collectors.toMap(
@@ -129,16 +129,15 @@ public class JudiciaryAvailabilityService {
                                         (a, b) -> a));
 
         // Merge: preserve existing entries in-place, create entities for new periods only
-        final List<uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability> mergedUnavailabilities =
-                new ArrayList<>();
+        final var mergedUnavailabilities =
+                new ArrayList<uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability>();
         final List<JudiciaryUnavailability> newlyAddedUnavailabilities = new ArrayList<>();
 
         if (request.getUnavailabilities() != null) {
             for (final JudiciaryUnavailability wireEntry : request.getUnavailabilities()) {
                 if (wireEntry.getStartDate() != null && wireEntry.getEndDate() != null) {
                     final String periodKey = wireEntry.getStartDate() + "_" + wireEntry.getEndDate();
-                    final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability existingEntry =
-                            existingByPeriod.get(periodKey);
+                    final var existingEntry = existingByPeriod.get(periodKey);
                     if (existingEntry != null) {
                         // Existing period — update reason in place (preserves ID and audit timestamps)
                         existingEntry.setReason(wireEntry.getReason() == null ? null
@@ -706,8 +705,7 @@ public class JudiciaryAvailabilityService {
     private uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability newUnavailabilityEntity(
             final JudiciaryUnavailability wireEntry,
             final JudiciaryAvailabilityRule rule) {
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability entry =
-                new uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability();
+        final var entry = new uk.gov.moj.cpp.courtscheduler.persist.entity.JudiciaryUnavailability();
         entry.setId(randomUUID().toString());
         entry.setRule(rule);
         entry.setFromDate(wireEntry.getStartDate());

@@ -941,6 +941,48 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
+    void shouldDeduplicateAffectedCourtScheduleIdsWhenDateShrinkAndNewUnavailabilityOverlap() {
+        final String ruleId = randomUUID().toString();
+        final String courtScheduleId = randomUUID().toString();
+
+        final LocalDate oldFrom = LocalDate.of(2026, 1, 1);
+        final LocalDate oldTo = LocalDate.of(2026, 3, 31);
+        final LocalDate newFrom = LocalDate.of(2026, 2, 1); // start shrinks — covers Jan
+        final LocalDate unavailFrom = LocalDate.of(2026, 2, 10);
+        final LocalDate unavailTo = LocalDate.of(2026, 2, 14);
+
+        final JudiciaryAvailabilityRule existingRule = createRule(judiciaryId, oldFrom, oldTo,
+                Arrays.asList(AvailabilityDayOfWeek.MONDAY));
+        existingRule.setId(ruleId);
+
+        final JudiciaryUnavailability newUnavailability = new JudiciaryUnavailability();
+        newUnavailability.setStartDate(unavailFrom);
+        newUnavailability.setEndDate(unavailTo);
+        newUnavailability.setReason("TRAINING");
+
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        request.setRuleId(ruleId);
+        request.setJudiciaryId(judiciaryId);
+        request.setCourtHouseId(courtHouseId);
+        request.setStartDate(newFrom);
+        request.setEndDate(oldTo);
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
+        request.setUnavailabilities(Arrays.asList(newUnavailability));
+
+        when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
+        // Both the date-shrink path and the new-unavailability path return the same court schedule ID
+        when(courtScheduleJudiciaryRepository.findCourtScheduleIdsByJudiciaryAndDateRange(any(), any(), any()))
+                .thenReturn(List.of(courtScheduleId));
+
+        final List<String> result = service.updateJudiciaryAvailabilityRule(request);
+
+        // distinct() must deduplicate — deactivation fires once with one ID, not twice
+        assertThat(result, is(List.of(courtScheduleId)));
+        verify(courtScheduleJudiciaryRepository).deactivateJudiciaryFromCourtSchedules(
+                eq(judiciaryId), eq(List.of(courtScheduleId)), any(Instant.class));
+    }
+
+    @Test
     void shouldFindJudiciaryAvailabilityRulesWithPagination() {
         final LocalDate startDate = LocalDate.of(2026, 1, 1);
         final LocalDate endDate = LocalDate.of(2026, 1, 31);
