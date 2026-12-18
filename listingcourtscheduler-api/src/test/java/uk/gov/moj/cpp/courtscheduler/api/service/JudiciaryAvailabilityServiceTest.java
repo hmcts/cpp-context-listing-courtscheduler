@@ -853,6 +853,100 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
+    void shouldDeleteOrphanedUnavailabilityAndNotDeactivateWhenPeriodRemovedFromPayloadOnUpdate() {
+        final String ruleId = randomUUID().toString();
+
+        final LocalDate from = LocalDate.of(2026, 1, 1);
+        final LocalDate to = LocalDate.of(2026, 3, 31);
+        final LocalDate keptFrom = LocalDate.of(2026, 2, 3);
+        final LocalDate keptTo = LocalDate.of(2026, 2, 7);
+        final LocalDate removedFrom = LocalDate.of(2026, 3, 10);
+        final LocalDate removedTo = LocalDate.of(2026, 3, 14);
+
+        final JudiciaryAvailabilityRule existingRule = createRule(judiciaryId, from, to,
+                Arrays.asList(AvailabilityDayOfWeek.MONDAY));
+        existingRule.setId(ruleId);
+        createUnavailableRule(existingRule, keptFrom, keptTo);
+        createUnavailableRule(existingRule, removedFrom, removedTo);
+
+        // Update: only the kept period is re-sent; the removed period is absent from the payload
+        final JudiciaryUnavailability keptEntry = new JudiciaryUnavailability();
+        keptEntry.setStartDate(keptFrom);
+        keptEntry.setEndDate(keptTo);
+        keptEntry.setReason("ANNUAL_LEAVE");
+
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        request.setRuleId(ruleId);
+        request.setJudiciaryId(judiciaryId);
+        request.setCourtHouseId(courtHouseId);
+        request.setStartDate(from);
+        request.setEndDate(to);
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
+        request.setUnavailabilities(Arrays.asList(keptEntry));
+
+        when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
+
+        final List<String> result = service.updateJudiciaryAvailabilityRule(request);
+
+        // No new periods → no deactivation
+        assertThat(result.isEmpty(), is(true));
+        verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
+                any(), any(), any());
+
+        // Saved entity should contain only the kept period (removed period is orphaned by JPA)
+        final ArgumentCaptor<JudiciaryAvailabilityRule> captor = ArgumentCaptor.forClass(JudiciaryAvailabilityRule.class);
+        verify(repository).save(captor.capture());
+        final JudiciaryAvailabilityRule saved = captor.getValue();
+        assertThat(saved.getUnavailabilities().size(), is(1));
+        assertThat(saved.getUnavailabilities().get(0).getFromDate(), is(keptFrom));
+        assertThat(saved.getUnavailabilities().get(0).getToDate(), is(keptTo));
+
+        // Deactivation was not attempted for either period (kept is unchanged, removed is not new)
+        verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
+                any(), any(), any());
+    }
+
+    @Test
+    void shouldClearAllUnavailabilitiesAndNotDeactivateWhenNullPassedOnUpdate() {
+        final String ruleId = randomUUID().toString();
+
+        final LocalDate from = LocalDate.of(2026, 1, 1);
+        final LocalDate to = LocalDate.of(2026, 3, 31);
+
+        final JudiciaryAvailabilityRule existingRule = createRule(judiciaryId, from, to,
+                Arrays.asList(AvailabilityDayOfWeek.MONDAY));
+        existingRule.setId(ruleId);
+        createUnavailableRule(existingRule, LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5));
+        createUnavailableRule(existingRule, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 3));
+
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        request.setRuleId(ruleId);
+        request.setJudiciaryId(judiciaryId);
+        request.setCourtHouseId(courtHouseId);
+        request.setStartDate(from);
+        request.setEndDate(to);
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
+        request.setUnavailabilities(null);
+
+        when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
+
+        final List<String> result = service.updateJudiciaryAvailabilityRule(request);
+
+        // No new periods → no deactivation
+        assertThat(result.isEmpty(), is(true));
+        verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
+                any(), any(), any());
+        verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
+                any(), any(), any());
+
+        // All existing unavailabilities should have been removed (JPA orphan removal)
+        final ArgumentCaptor<JudiciaryAvailabilityRule> captor = ArgumentCaptor.forClass(JudiciaryAvailabilityRule.class);
+        verify(repository).save(captor.capture());
+        final JudiciaryAvailabilityRule saved = captor.getValue();
+        assertThat(saved.getUnavailabilities().isEmpty(), is(true));
+    }
+
+    @Test
     void shouldFindJudiciaryAvailabilityRulesWithPagination() {
         final LocalDate startDate = LocalDate.of(2026, 1, 1);
         final LocalDate endDate = LocalDate.of(2026, 1, 31);

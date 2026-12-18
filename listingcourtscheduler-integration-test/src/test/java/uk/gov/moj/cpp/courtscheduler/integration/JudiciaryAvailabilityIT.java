@@ -1999,6 +1999,97 @@ class JudiciaryAvailabilityIT extends AbstractIT {
     }
 
     @Test
+    void shouldDeleteUnavailabilityRowAndNotDeactivateWhenPeriodRemovedFromPayloadOnUpdate() throws Exception {
+        StubUtil.stubChangeJudiciaryForHearingsCommand();
+
+        final String ruleId = randomUUID().toString();
+        final String judiciaryId = randomUUID().toString();
+        final String courtHouseId = randomUUID().toString();
+        final String courtScheduleId = randomUUID().toString();
+        final String hearingId = randomUUID().toString();
+
+        final LocalDate keptDate = futureDate(10);
+        final LocalDate removedDate = futureDate(20);
+
+        // Session sits on the date that will be removed from unavailabilities
+        final CourtSchedule cs = buildCourtSchedule(courtScheduleId, removedDate);
+        databaseSeeder.insertCourtSchedule(cs);
+        databaseSeeder.saveJudiciarySchedule(buildCourtScheduleJudiciary(courtScheduleId, judiciaryId));
+        databaseSeeder.insertAllocatedListing(buildAllocatedListing(cs, hearingId));
+
+        // Seed rule with two unavailability periods — both are pre-existing (direct DB insert)
+        final JudiciaryUnavailability kept = new JudiciaryUnavailability();
+        kept.setStartDate(keptDate);
+        kept.setEndDate(keptDate);
+        kept.setReason("ANNUAL_LEAVE");
+
+        final JudiciaryUnavailability removed = new JudiciaryUnavailability();
+        removed.setStartDate(removedDate);
+        removed.setEndDate(removedDate);
+        removed.setReason("SICK_LEAVE");
+
+        databaseSeeder.insertJudiciaryAvailabilityRule(
+                ruleId, judiciaryId, courtHouseId,
+                List.of(kept, removed),
+                futureDate(1), futureDate(30),
+                List.of(AvailabilityDayOfWeek.MONDAY, AvailabilityDayOfWeek.TUESDAY,
+                        AvailabilityDayOfWeek.WEDNESDAY, AvailabilityDayOfWeek.THURSDAY,
+                        AvailabilityDayOfWeek.FRIDAY));
+
+        assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Court schedule should be active before the update");
+
+        // Update: re-send only the kept period; omit the removed period
+        final String updatePayload = Json.createObjectBuilder()
+                .add(RULE_ID, ruleId)
+                .add(JUDICIARY_ID, judiciaryId)
+                .add(COURT_HOUSE_ID, courtHouseId)
+                .add(REPEAT_DAYS, Json.createArrayBuilder()
+                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
+                .add(END_DATE, futureDate(30).format(DATE_FORMATTER))
+                .add(SESSION_TYPE, "AD")
+                .add(UNAVAILABILITIES, Json.createArrayBuilder()
+                        .add(Json.createObjectBuilder()
+                                .add(START_DATE, keptDate.format(DATE_FORMATTER))
+                                .add(END_DATE, keptDate.format(DATE_FORMATTER))
+                                .add(REASON, "ANNUAL_LEAVE")
+                                .build())
+                        .build())
+                .build()
+                .toString();
+
+        final Response updateResponse = postCommand(AVAILABILITY_RULES_UPDATE, RESPONSE_TYPE, SYSTEM_USER_ID, updatePayload);
+        assertThat(updateResponse.getStatus(), is(OK.getStatusCode()));
+
+        // No new periods were added → no deactivation should fire
+        assertTrue(isJudiciaryActiveOnCourtSchedule(judiciaryId, courtScheduleId),
+                "Court schedule should remain active — removing an unavailability does not trigger deactivation");
+        assertThat("No listing sync should fire when no new unavailability period was added",
+                StubUtil.countChangeJudiciaryForHearingsRequestsContaining(hearingId), is(0));
+
+        // Verify the removed unavailability row is deleted and only the kept one remains
+        final Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put(WITH_JUDICIARY, false);
+        final String getUrl = RULE_ID_AVAILABILITY_RULES.replace("{ruleId}", ruleId);
+        final RequestParams requestParams = getRequestParams(getUrl, RESPONSE_TYPE, SYSTEM_USER_ID, queryParams);
+        final ResponseData responseData = poll(requestParams)
+                .with()
+                .timeout(30L, SECONDS)
+                .pollInterval(50L, MILLISECONDS)
+                .pollDelay(0L, MILLISECONDS)
+                .until();
+
+        assertThat(responseData.getStatus().getStatusCode(), is(OK.getStatusCode()));
+        final JsonObject rule = stringToJsonObjectConverter.convert(responseData.getPayload()).getJsonObject(RULE);
+        assertTrue(rule.containsKey(UNAVAILABILITIES), "Rule response should contain unavailabilities");
+        final JsonArray unavailabilities = rule.getJsonArray(UNAVAILABILITIES);
+        assertThat("Removed unavailability period should be deleted by JPA orphan removal; only the kept one should remain",
+                unavailabilities.size(), is(1));
+        assertThat(unavailabilities.getJsonObject(0).getString(START_DATE), is(keptDate.format(DATE_FORMATTER)));
+    }
+
+    @Test
     void shouldDeactivateJudiciaryFromCourtScheduleWhenRuleDeleted() throws Exception {
         StubUtil.stubChangeJudiciaryForHearingsCommand();
 
