@@ -943,6 +943,40 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
+    void shouldClearAllUnavailabilityWithoutDeactivationOrSyncWhenEmptyListPassedOnUpdate() {
+        final String ruleId = randomUUID().toString();
+
+        final LocalDate from = LocalDate.of(2026, 1, 1);
+        final LocalDate to = LocalDate.of(2026, 3, 31);
+
+        final JudiciaryAvailabilityRule existingRule = createRule(judiciaryId, from, to,
+                Arrays.asList(AvailabilityDayOfWeek.MONDAY));
+        existingRule.setId(ruleId);
+        createUnavailableRule(existingRule, LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5));
+
+        final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
+        request.setRuleId(ruleId);
+        request.setJudiciaryId(judiciaryId);
+        request.setCourtHouseId(courtHouseId);
+        request.setStartDate(from);
+        request.setEndDate(to);
+        request.setRepeatDays(Arrays.asList(MONDAY_2));
+        request.setUnavailabilities(new ArrayList<>());
+
+        when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
+
+        final List<String> result = service.updateJudiciaryAvailabilityRule(request);
+
+        assertThat(result.isEmpty(), is(true));
+        verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
+                any(), any(), any());
+
+        final ArgumentCaptor<JudiciaryAvailabilityRule> captor = ArgumentCaptor.forClass(JudiciaryAvailabilityRule.class);
+        verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getUnavailabilities().isEmpty(), is(true));
+    }
+
+    @Test
     void shouldDeduplicateAffectedCourtScheduleIdsWhenDateShrinkAndNewUnavailabilityOverlap() {
         final String ruleId = randomUUID().toString();
         final String courtScheduleId = randomUUID().toString();
