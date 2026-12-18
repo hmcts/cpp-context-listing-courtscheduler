@@ -71,7 +71,12 @@ class JudiciaryAvailabilityIT extends AbstractIT {
     private static final String VALIDATION_RESULT = "validationResult";
     private static final String WITH_JUDICIARY = "withJudiciary";
     private static final String MONDAY = "Monday";
-
+    private static final String TUESDAY = "Tuesday";
+    private static final String WEDNESDAY = "Wednesday";
+    private static final String THURSDAY = "Thursday";
+    private static final String FRIDAY = "Friday";
+    private static final String ANNUAL_LEAVE_2 = "ANNUAL_LEAVE";
+    private static final String RULE_ID_PLACEHOLDER = "{ruleId}";
 
     private static final String AVAILABILITY_RULES_ADD = "/judiciaries/availability-rules/add";
     private static final String AVAILABILITY_RULES_UPDATE = "/judiciaries/availability-rules/update";
@@ -422,7 +427,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                         .add(Json.createObjectBuilder()
                                 .add(START_DATE, unavailabilityStartDate.format(DATE_FORMATTER))
                                 .add(END_DATE, unavailabilityEndDate.format(DATE_FORMATTER))
-                                .add(REASON, "ANNUAL_LEAVE")))
+                                .add(REASON, ANNUAL_LEAVE_2)))
                 .build()
                 .toString();
 
@@ -486,7 +491,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         assertTrue(unavailability.containsKey(REASON), "Unavailability should have reason");
         assertThat(unavailability.getString(START_DATE), is(unavailabilityStartDate.format(DATE_FORMATTER)));
         assertThat(unavailability.getString(END_DATE), is(unavailabilityEndDate.format(DATE_FORMATTER)));
-        assertThat(unavailability.getString(REASON), is("ANNUAL_LEAVE"));
+        assertThat(unavailability.getString(REASON), is(ANNUAL_LEAVE_2));
     }
 
     @Test
@@ -1265,7 +1270,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                         .add(Json.createObjectBuilder()
                                 .add(START_DATE, unavailabilityStartDate.format(DATE_FORMATTER))
                                 .add(END_DATE, unavailabilityEndDate.format(DATE_FORMATTER))
-                                .add(REASON, "ANNUAL_LEAVE")
+                                .add(REASON, ANNUAL_LEAVE_2)
                                 .build())
                         .build())
                 .build()
@@ -1390,7 +1395,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         queryParams.put(WITH_JUDICIARY, false);
 
         final String getUrl = RULE_ID_AVAILABILITY_RULES
-                .replace("{ruleId}", ruleId);
+                .replace(RULE_ID_PLACEHOLDER, ruleId);
         final RequestParams requestParams = getRequestParams(getUrl, RESPONSE_TYPE, SYSTEM_USER_ID, queryParams);
         final ResponseData responseData = poll(requestParams)
                 .with()
@@ -1409,7 +1414,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         assertThat(rule.getString(COURT_HOUSE_ID), is(courtHouseId));
         assertThat(rule.getString(START_DATE), is(startDate.format(DATE_FORMATTER)));
         assertThat(rule.getString(END_DATE), is(endDate.format(DATE_FORMATTER)));
-        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY, "Tuesday"));
+        assertThat(rule.getJsonArray(REPEAT_DAYS).getValuesAs(JsonString::getString), contains(MONDAY, TUESDAY));
     }
 
     @Test
@@ -1436,7 +1441,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         queryParams.put(WITH_JUDICIARY, true);
 
         final String getUrl = RULE_ID_AVAILABILITY_RULES
-                .replace("{ruleId}", ruleId);
+                .replace(RULE_ID_PLACEHOLDER, ruleId);
         final RequestParams requestParams = getRequestParams(getUrl, RESPONSE_TYPE, SYSTEM_USER_ID, queryParams);
         final ResponseData responseData = poll(requestParams)
                 .with()
@@ -1477,7 +1482,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
 
         // Get the rule without specifying withJudiciary (should default to true)
         final String getUrl = RULE_ID_AVAILABILITY_RULES
-                .replace("{ruleId}", ruleId);
+                .replace(RULE_ID_PLACEHOLDER, ruleId);
         final RequestParams requestParams = getRequestParams(getUrl, RESPONSE_TYPE, SYSTEM_USER_ID, new HashMap<>());
         final ResponseData responseData = poll(requestParams)
                 .with()
@@ -1836,7 +1841,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
                 .add(REPEAT_DAYS, Json.createArrayBuilder()
-                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                        .add(MONDAY).add(TUESDAY).add(WEDNESDAY).add(THURSDAY).add(FRIDAY).build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(15).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")
@@ -1889,7 +1894,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
                 .add(REPEAT_DAYS, Json.createArrayBuilder()
-                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                        .add(MONDAY).add(TUESDAY).add(WEDNESDAY).add(THURSDAY).add(FRIDAY).build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(30).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")
@@ -1966,7 +1971,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
                 .add(REPEAT_DAYS, Json.createArrayBuilder()
-                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                        .add(MONDAY).add(TUESDAY).add(WEDNESDAY).add(THURSDAY).add(FRIDAY).build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(30).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")
@@ -2023,7 +2028,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         final JudiciaryUnavailability kept = new JudiciaryUnavailability();
         kept.setStartDate(keptDate);
         kept.setEndDate(keptDate);
-        kept.setReason("ANNUAL_LEAVE");
+        kept.setReason(ANNUAL_LEAVE_2);
 
         final JudiciaryUnavailability removed = new JudiciaryUnavailability();
         removed.setStartDate(removedDate);
@@ -2044,7 +2049,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                 .add(JUDICIARY_ID, judiciaryId)
                 .add(COURT_HOUSE_ID, courtHouseId)
                 .add(REPEAT_DAYS, Json.createArrayBuilder()
-                        .add(MONDAY).add("Tuesday").add("Wednesday").add("Thursday").add("Friday").build())
+                        .add(MONDAY).add(TUESDAY).add(WEDNESDAY).add(THURSDAY).add(FRIDAY).build())
                 .add(START_DATE, futureDate(1).format(DATE_FORMATTER))
                 .add(END_DATE, futureDate(30).format(DATE_FORMATTER))
                 .add(SESSION_TYPE, "AD")
@@ -2052,7 +2057,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
                         .add(Json.createObjectBuilder()
                                 .add(START_DATE, keptDate.format(DATE_FORMATTER))
                                 .add(END_DATE, keptDate.format(DATE_FORMATTER))
-                                .add(REASON, "ANNUAL_LEAVE")
+                                .add(REASON, ANNUAL_LEAVE_2)
                                 .build())
                         .build())
                 .build()
@@ -2074,7 +2079,7 @@ class JudiciaryAvailabilityIT extends AbstractIT {
         // The removed DB row should be gone; only the kept one remains
         final Map<String, Object> queryParams = new HashMap<>();
         queryParams.put(WITH_JUDICIARY, false);
-        final String getUrl = RULE_ID_AVAILABILITY_RULES.replace("{ruleId}", ruleId);
+        final String getUrl = RULE_ID_AVAILABILITY_RULES.replace(RULE_ID_PLACEHOLDER, ruleId);
         final RequestParams requestParams = getRequestParams(getUrl, RESPONSE_TYPE, SYSTEM_USER_ID, queryParams);
         final ResponseData responseData = poll(requestParams)
                 .with()

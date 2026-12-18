@@ -50,6 +50,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class JudiciaryAvailabilityServiceTest {
     private static final String MONDAY_2 = "Monday";
+    private static final String ANNUAL_LEAVE_2 = "ANNUAL_LEAVE";
 
     private static final String JUDGE = "Judge";
     private static final String HOUSE = "house";
@@ -701,7 +702,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability newUnavailability = new JudiciaryUnavailability();
         newUnavailability.setStartDate(unavailFrom);
         newUnavailability.setEndDate(unavailTo);
-        newUnavailability.setReason("ANNUAL_LEAVE");
+        newUnavailability.setReason(ANNUAL_LEAVE_2);
 
         final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
         request.setRuleId(ruleId);
@@ -796,7 +797,7 @@ class JudiciaryAvailabilityServiceTest {
 
         final ArgumentCaptor<JudiciaryAvailabilityRule> captor = ArgumentCaptor.forClass(JudiciaryAvailabilityRule.class);
         verify(repository).save(captor.capture());
-        final var saved = captor.getValue();
+        final JudiciaryAvailabilityRule saved = captor.getValue();
         assertThat(saved.getUnavailabilities().size(), is(1));
         assertThat("Existing unavailability ID should be preserved (in-place update, not re-created)",
                 saved.getUnavailabilities().get(0).getId(), is(existingUnavailabilityId));
@@ -873,7 +874,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability keptEntry = new JudiciaryUnavailability();
         keptEntry.setStartDate(keptFrom);
         keptEntry.setEndDate(keptTo);
-        keptEntry.setReason("ANNUAL_LEAVE");
+        keptEntry.setReason(ANNUAL_LEAVE_2);
 
         final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
         request.setRuleId(ruleId);
@@ -1336,7 +1337,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability unavailability1 = new JudiciaryUnavailability();
         unavailability1.setStartDate(LocalDate.of(2026, 2, 10));
         unavailability1.setEndDate(LocalDate.of(2026, 2, 12));
-        unavailability1.setReason("ANNUAL_LEAVE");
+        unavailability1.setReason(ANNUAL_LEAVE_2);
         unavailabilities.add(unavailability1);
         
         final JudiciaryUnavailability unavailability2 = new JudiciaryUnavailability();
@@ -1365,7 +1366,7 @@ class JudiciaryAvailabilityServiceTest {
         assertThat(updated.getUnavailabilities().size(), is(2));
         assertThat(updated.getUnavailabilities().get(0).getFromDate(), is(LocalDate.of(2026, 2, 10)));
         assertThat(updated.getUnavailabilities().get(0).getToDate(), is(LocalDate.of(2026, 2, 12)));
-        assertThat(updated.getUnavailabilities().get(0).getReason().name(), is("ANNUAL_LEAVE"));
+        assertThat(updated.getUnavailabilities().get(0).getReason().name(), is(ANNUAL_LEAVE_2));
         assertThat(updated.getUnavailabilities().get(1).getFromDate(), is(LocalDate.of(2026, 2, 20)));
         assertThat(updated.getUnavailabilities().get(1).getToDate(), is(LocalDate.of(2026, 2, 22)));
         assertThat(updated.getUnavailabilities().get(1).getReason().name(), is("TRAINING"));
