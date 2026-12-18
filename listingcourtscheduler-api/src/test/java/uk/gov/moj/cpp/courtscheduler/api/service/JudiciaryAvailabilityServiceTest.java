@@ -51,6 +51,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class JudiciaryAvailabilityServiceTest {
     private static final String MONDAY_2 = "Monday";
     private static final String ANNUAL_LEAVE_2 = "ANNUAL_LEAVE";
+    private static final String TRAINING_2 = "TRAINING";
 
     private static final String JUDGE = "Judge";
     private static final String HOUSE = "house";
@@ -823,7 +824,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability unchanged = new JudiciaryUnavailability();
         unchanged.setStartDate(existingUnavailFrom);
         unchanged.setEndDate(existingUnavailTo);
-        unchanged.setReason("TRAINING");
+        unchanged.setReason(TRAINING_2);
 
         final JudiciaryUnavailability added = new JudiciaryUnavailability();
         added.setStartDate(newUnavailFrom);
@@ -959,7 +960,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability newUnavailability = new JudiciaryUnavailability();
         newUnavailability.setStartDate(unavailFrom);
         newUnavailability.setEndDate(unavailTo);
-        newUnavailability.setReason("TRAINING");
+        newUnavailability.setReason(TRAINING_2);
 
         final UpdateJudiciaryAvailabilityRuleRequest request = new UpdateJudiciaryAvailabilityRuleRequest();
         request.setRuleId(ruleId);
@@ -1343,7 +1344,7 @@ class JudiciaryAvailabilityServiceTest {
         final JudiciaryUnavailability unavailability2 = new JudiciaryUnavailability();
         unavailability2.setStartDate(LocalDate.of(2026, 2, 20));
         unavailability2.setEndDate(LocalDate.of(2026, 2, 22));
-        unavailability2.setReason("TRAINING");
+        unavailability2.setReason(TRAINING_2);
         unavailabilities.add(unavailability2);
         request.setUnavailabilities(unavailabilities);
 
@@ -1369,7 +1370,7 @@ class JudiciaryAvailabilityServiceTest {
         assertThat(updated.getUnavailabilities().get(0).getReason().name(), is(ANNUAL_LEAVE_2));
         assertThat(updated.getUnavailabilities().get(1).getFromDate(), is(LocalDate.of(2026, 2, 20)));
         assertThat(updated.getUnavailabilities().get(1).getToDate(), is(LocalDate.of(2026, 2, 22)));
-        assertThat(updated.getUnavailabilities().get(1).getReason().name(), is("TRAINING"));
+        assertThat(updated.getUnavailabilities().get(1).getReason().name(), is(TRAINING_2));
 
         // Both were new — deactivation was attempted for each new period
         verify(courtScheduleJudiciaryRepository).findCourtScheduleIdsByJudiciaryAndDateRange(
