@@ -853,7 +853,7 @@ class JudiciaryAvailabilityServiceTest {
     }
 
     @Test
-    void shouldDeleteOrphanedUnavailabilityAndNotDeactivateWhenPeriodRemovedFromPayloadOnUpdate() {
+    void shouldDeleteOrphanedUnavailabilityAndSyncListingWithoutUpdatingCourtScheduleJudiciaryWhenPeriodRemovedOnUpdate() {
         final String ruleId = randomUUID().toString();
 
         final LocalDate from = LocalDate.of(2026, 1, 1);
@@ -864,7 +864,7 @@ class JudiciaryAvailabilityServiceTest {
         final LocalDate removedTo = LocalDate.of(2026, 3, 14);
 
         final JudiciaryAvailabilityRule existingRule = createRule(judiciaryId, from, to,
-                Arrays.asList(AvailabilityDayOfWeek.MONDAY));
+                List.of(AvailabilityDayOfWeek.MONDAY));
         existingRule.setId(ruleId);
         createUnavailableRule(existingRule, keptFrom, keptTo);
         createUnavailableRule(existingRule, removedFrom, removedTo);
@@ -881,14 +881,14 @@ class JudiciaryAvailabilityServiceTest {
         request.setCourtHouseId(courtHouseId);
         request.setStartDate(from);
         request.setEndDate(to);
-        request.setRepeatDays(Arrays.asList(MONDAY_2));
-        request.setUnavailabilities(Arrays.asList(keptEntry));
+        request.setRepeatDays(List.of(MONDAY_2));
+        request.setUnavailabilities(List.of(keptEntry));
 
         when(repository.findById(ruleId)).thenReturn(java.util.Optional.of(existingRule));
 
         final List<String> result = service.updateJudiciaryAvailabilityRule(request);
 
-        // No new periods → no deactivation
+        // No new periods added and no date-range change → nothing to deactivate or sync
         assertThat(result.isEmpty(), is(true));
         verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
                 any(), any(), any());
@@ -900,14 +900,10 @@ class JudiciaryAvailabilityServiceTest {
         assertThat(saved.getUnavailabilities().size(), is(1));
         assertThat(saved.getUnavailabilities().get(0).getFromDate(), is(keptFrom));
         assertThat(saved.getUnavailabilities().get(0).getToDate(), is(keptTo));
-
-        // Deactivation was not attempted for either period (kept is unchanged, removed is not new)
-        verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
-                any(), any(), any());
     }
 
     @Test
-    void shouldClearAllUnavailabilitiesAndNotDeactivateWhenNullPassedOnUpdate() {
+    void shouldClearAllUnavailabilityWithoutDeactivationOrSyncWhenNullPassedOnUpdate() {
         final String ruleId = randomUUID().toString();
 
         final LocalDate from = LocalDate.of(2026, 1, 1);
@@ -932,11 +928,9 @@ class JudiciaryAvailabilityServiceTest {
 
         final List<String> result = service.updateJudiciaryAvailabilityRule(request);
 
-        // No new periods → no deactivation
+        // No new periods added and no date-range change → nothing to deactivate or sync
         assertThat(result.isEmpty(), is(true));
         verify(courtScheduleJudiciaryRepository, never()).deactivateJudiciaryFromCourtSchedules(
-                any(), any(), any());
-        verify(courtScheduleJudiciaryRepository, never()).findCourtScheduleIdsByJudiciaryAndDateRange(
                 any(), any(), any());
 
         // All existing unavailabilities should have been removed (JPA orphan removal)

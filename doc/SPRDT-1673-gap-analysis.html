@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPRDT-1673 Gap Analysis — Crown Courtroom Validation</title>
+<style>
+  :root {
+    --primary: #1a3a5c;
+    --accent:  #c8102e;
+    --warn:    #e67e22;
+    --ok:      #27ae60;
+    --bg:      #f8f9fa;
+    --border:  #dee2e6;
+    --code-bg: #1e1e2e;
+    --code-fg: #cdd6f4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #212529;
+    background: var(--bg);
+  }
+  header {
+    background: var(--primary);
+    color: #fff;
+    padding: 28px 40px 24px;
+    border-bottom: 4px solid var(--accent);
+  }
+  header h1 { font-size: 22px; font-weight: 700; }
+  header .subtitle { font-size: 13px; opacity: .8; margin-top: 4px; }
+  header .meta { margin-top: 14px; display: flex; gap: 24px; flex-wrap: wrap; }
+  header .meta span { font-size: 12px; opacity: .75; }
+  header .meta strong { opacity: 1; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 40px 60px; }
+
+  h2 {
+    font-size: 17px; font-weight: 700;
+    color: var(--primary);
+    border-left: 4px solid var(--accent);
+    padding-left: 12px;
+    margin: 36px 0 16px;
+  }
+  h3 { font-size: 14px; font-weight: 700; color: #333; margin: 20px 0 10px; }
+  h4 { font-size: 13px; font-weight: 600; color: #555; margin: 14px 0 6px; }
+
+  p { margin-bottom: 10px; }
+  ul, ol { padding-left: 20px; margin-bottom: 10px; }
+  li { margin-bottom: 4px; }
+
+  code {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 12px;
+    background: #e9ecef;
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: #c7254e;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-fg);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    padding: 16px 20px;
+    border-radius: 6px;
+    overflow-x: auto;
+    margin: 10px 0 16px;
+    line-height: 1.5;
+    border-left: 3px solid var(--accent);
+  }
+  pre .kw  { color: #cba6f7; }
+  pre .ann { color: #89b4fa; }
+  pre .str { color: #a6e3a1; }
+  pre .cmt { color: #6c7086; font-style: italic; }
+  pre .num { color: #fab387; }
+  pre .typ { color: #f9e2af; }
+
+  .chip {
+    display: inline-block; font-size: 11px; font-weight: 600;
+    padding: 2px 8px; border-radius: 12px; letter-spacing: .3px;
+  }
+  .chip-add    { background: #d4edda; color: #155724; }
+  .chip-change { background: #fff3cd; color: #856404; }
+  .chip-test   { background: #cfe2ff; color: #084298; }
+  .chip-bug    { background: #f8d7da; color: #842029; }
+  .chip-open   { background: #e2d9f3; color: #432874; }
+  .chip-info   { background: #d1ecf1; color: #0c5460; }
+
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; font-size: 13px; }
+  th {
+    background: var(--primary); color: #fff;
+    padding: 8px 12px; text-align: left; font-weight: 600;
+  }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:nth-child(even) td { background: #f1f3f5; }
+
+  .gap-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 24px;
+    overflow: hidden;
+  }
+  .gap-card-header {
+    background: var(--primary);
+    color: #fff;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .gap-card-header .file-path {
+    font-family: monospace;
+    font-size: 12px;
+    background: rgba(255,255,255,.15);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+  .gap-card-body { padding: 16px; }
+
+  .diff-block {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 10px 0;
+  }
+  .diff-block > div > .diff-label {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 4px 4px 0 0;
+    display: block;
+  }
+  .diff-label-before { background: #f8d7da; color: #842029; }
+  .diff-label-after  { background: #d4edda; color: #155724; }
+  .diff-block pre { margin: 0; border-radius: 0 6px 6px 6px; border-left: none; }
+
+  .callout {
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin: 14px 0;
+    font-size: 13px;
+    border-left: 4px solid;
+  }
+  .callout-warn  { background: #fff8e1; border-color: var(--warn); }
+  .callout-info  { background: #e3f2fd; border-color: #1976d2; }
+  .callout-danger{ background: #fce4ec; border-color: var(--accent); }
+  .callout-ok    { background: #e8f5e9; border-color: var(--ok); }
+  .callout strong { display: block; margin-bottom: 4px; }
+
+  .order-list {
+    list-style: none;
+    counter-reset: order;
+    padding: 0;
+  }
+  .order-list li {
+    counter-increment: order;
+    padding: 10px 14px 10px 48px;
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    background: #fff;
+  }
+  .order-list li::before {
+    content: counter(order);
+    position: absolute;
+    left: 14px;
+    top: 10px;
+    width: 24px;
+    height: 24px;
+    background: var(--primary);
+    color: #fff;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 24px;
+    text-align: center;
+  }
+
+  .question-row {
+    display: flex;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    background: #fff;
+    align-items: flex-start;
+  }
+  .q-code { font-weight: 700; color: var(--primary); min-width: 40px; }
+
+  .toc { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; margin-bottom: 32px; }
+  .toc h3 { margin-top: 0; }
+  .toc ol { margin: 8px 0 0 0; }
+  .toc li { margin-bottom: 2px; }
+  .toc a { color: var(--primary); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+
+  @media(max-width: 768px) {
+    main { padding: 16px; }
+    .diff-block { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SPRDT-1673 &mdash; Crown Search-and-Book: Courtroom Belongs-to-Court Validation</h1>
+  <div class="subtitle">Bug 6 of Q17 set (SPRDT-1281) &mdash; Gap analysis &amp; implementation specification</div>
+  <div class="meta">
+    <span><strong>Analysed against:</strong> main branch (courtscheduler &amp; listing)</span>
+    <span><strong>Bug found on:</strong> ns-ste-ccm-24, run 2 (T26), 15 Nov 2026</span>
+    <span><strong>Author:</strong> Ragubalan Durairaj</span>
+    <span><strong>Date:</strong> 2026-12-16</span>
+    <span><strong>Status:</strong> <span class="chip chip-open">Pre-implementation</span></span>
+  </div>
+</header>
+
+<main>
+
+<div class="toc">
+  <h3>Contents</h3>
+  <ol>
+    <li><a href="#summary">Bug Summary</a></li>
+    <li><a href="#root-cause">Root Cause</a></li>
+    <li><a href="#expected-vs-actual">Expected vs Actual Behaviour</a></li>
+    <li><a href="#changes-courtscheduler">Court Scheduler Changes (5 files)</a></li>
+    <li><a href="#changes-listing">Listing Changes (4 files)</a></li>
+    <li><a href="#it-fixes">Integration Test Fixes (18 ITs)</a></li>
+    <li><a href="#new-tests">New Tests</a></li>
+    <li><a href="#open-questions">Open Questions</a></li>
+    <li><a href="#merge-order">Merge Order &amp; Dependencies</a></li>
+    <li><a href="#acceptance">Acceptance Criteria Mapping</a></li>
+  </ol>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="summary">1. Bug Summary</h2>
+
+<p>
+  When <code>update-hearing-for-listing</code> names a Crown court centre
+  (<code>courtCentreId</code>) together with a <code>courtRoomId</code> that
+  reference data places at a <em>different</em> court, the system accepts the
+  request silently. It creates a FINAL session at the named court carrying the
+  foreign room id and moves the hearing onto it.
+</p>
+
+<div class="callout callout-danger">
+  <strong>T26 reproduction (run 2, 15 Nov 2026):</strong>
+  Woolwich Crown Court was named with Southwark&rsquo;s Courtroom 03 id
+  (<code>2170b451-91ac-3157-a62f-5e30366b8785</code>, reference data C01SW00
+  &ldquo;Courtroom 03&rdquo;). Court scheduler created session
+  <code>f596c270-&hellip;</code> at Woolwich with the foreign room id.
+  Listing allocated the hearing at Woolwich in Southwark&rsquo;s room.
+  The hearing now silently sits at a court where its courtroom does not exist.
+</div>
+
+<div class="callout callout-info">
+  <strong>How users reach it:</strong>
+  API only. The UI always populates courtroom choices from the chosen court&rsquo;s
+  own rooms and clears the courtroom when the court changes.
+  Direct API calls and integrations can construct the bad payload.
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="root-cause">2. Root Cause</h2>
+
+<p>
+  <strong>Court scheduler</strong> validates only hearing id, hearing date, and
+  court centre inside <code>crownSearchAndBookValidation</code>. The room
+  validation that session creation already uses
+  (<code>SessionsApiValidator.validateCourtRoomForSession</code>, which calls
+  <code>ReferenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId</code>)
+  is <strong>never called</strong> on the
+  <code>crownSearchAndBook</code> route.
+</p>
+
+<p>
+  <strong>Listing</strong> has no room-belongs-to-court check either.
+  Its adapter (<code>CourtSchedulerServiceAdapter.throwIfNoAvailability</code>)
+  only forwards <code>NO_AVAILABILITY</code> as a recognisable exception;
+  any other 422 is treated as &ldquo;no session&rdquo; on the single-day update
+  path and the hearing goes through unallocated with no message.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Layer</th><th>What is validated today</th><th>What is missing</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Court Scheduler<br><code>crownSearchAndBookValidation</code></td>
+      <td>hearingId present, date present, courtCentreId present, courtScheduleId absent (optional)</td>
+      <td>courtRoomId (when present) belongs to the named courtCentreId</td>
+    </tr>
+    <tr>
+      <td>Court Scheduler<br><code>ExtendMultidayHearingException.ErrorCode</code></td>
+      <td>NO_EXISTING_ALLOCATION, START_DATE_CHANGE_NOT_ALLOWED, NO_AVAILABILITY, INVALID_DATE_RANGE</td>
+      <td><strong>COURTROOM_NOT_FOUND</strong> error code</td>
+    </tr>
+    <tr>
+      <td>Listing<br><code>CourtSchedulerServiceAdapter.throwIfNoAvailability</code></td>
+      <td>Forwards NO_AVAILABILITY as CrownMultiDayExtensionException only</td>
+      <td>Forward COURTROOM_NOT_FOUND as a named exception (not silently swallowed)</td>
+    </tr>
+    <tr>
+      <td>Listing<br>Crown fallback / list path</td>
+      <td>Lists hearing unallocated on generic &ldquo;no session&rdquo;</td>
+      <td>Explicitly catch COURTROOM_NOT_FOUND and keep hearing unallocated (RCA Q-11)</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="expected-vs-actual">3. Expected vs Actual Behaviour</h2>
+
+<table>
+  <thead><tr><th>Aspect</th><th>Expected (approved T26 X1&ndash;X4)</th><th>Actual (bug)</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>HTTP response</td>
+      <td><code>422 COURTROOM_NOT_FOUND</code>, forwarded by listing</td>
+      <td><code>202</code>, empty body</td>
+    </tr>
+    <tr>
+      <td>Court scheduler DB</td>
+      <td>Nothing written</td>
+      <td>FINAL session created at Woolwich with Southwark room id; Southwark booking released; MOVE row written</td>
+    </tr>
+    <tr>
+      <td>Listing DB</td>
+      <td>Hearing unchanged</td>
+      <td>Hearing allocated at Woolwich in Southwark&rsquo;s room</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="changes-courtscheduler">4. Court Scheduler Changes (5 files)</h2>
+
+<p>Base branch: <strong>main</strong> (courtscheduler). The fix consists of:</p>
+<ul>
+  <li>Add <code>COURTROOM_NOT_FOUND</code> to the error code enum</li>
+  <li>Add a new validation method in <code>HearingSlotsApiValidator</code> that checks the reference data</li>
+  <li>Call that method in <code>CourtSchedulerApi.crownSearchAndBook</code> before any search, release or session creation</li>
+  <li>Add the new 422 code to the RAML spec</li>
+  <li>Add 4 unit tests</li>
+</ul>
+
+<!-- File 1 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listingcourtscheduler-domain/&hellip;/exception/ExtendMultidayHearingException.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>
+      The nested <code>ErrorCode</code> enum (lines 11&ndash;16) has four values:
+      <code>NO_EXISTING_ALLOCATION</code>, <code>START_DATE_CHANGE_NOT_ALLOWED</code>,
+      <code>NO_AVAILABILITY</code>, <code>INVALID_DATE_RANGE</code>.
+    </p>
+    <h4>What must be added</h4>
+    <p>Add a fifth enum constant <code>COURTROOM_NOT_FOUND</code> to the existing enum.</p>
+    <div class="diff-block">
+      <div>
+        <span class="diff-label diff-label-before">Before (main)</span>
+        <pre><span class="kw">public enum</span> <span class="typ">ErrorCode</span> {
+    NO_EXISTING_ALLOCATION,
+    START_DATE_CHANGE_NOT_ALLOWED,
+    NO_AVAILABILITY,
+    INVALID_DATE_RANGE
+}</pre>
+      </div>
+      <div>
+        <span class="diff-label diff-label-after">After</span>
+        <pre><span class="kw">public enum</span> <span class="typ">ErrorCode</span> {
+    NO_EXISTING_ALLOCATION,
+    START_DATE_CHANGE_NOT_ALLOWED,
+    NO_AVAILABILITY,
+    INVALID_DATE_RANGE,
+    COURTROOM_NOT_FOUND
+}</pre>
+      </div>
+    </div>
+    <div class="callout callout-info">
+      This enum is also used by <strong>Bug 3</strong> (SPRDT-1670) which reuses
+      <code>COURTROOM_NOT_FOUND</code>. The court scheduler PR for this story
+      must be merged <strong>before</strong> Bug 3&rsquo;s PR.
+    </div>
+  </div>
+</div>
+
+<!-- File 2 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listingcourtscheduler-api/&hellip;/validator/HearingSlotsApiValidator.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <ul>
+      <li>Injected dependency: <code>CourtScheduleRepository courtScheduleRepository</code> only (line 54&ndash;55).</li>
+      <li><code>crownSearchAndBookValidation</code> (lines 208&ndash;223): checks hearingId, hearingDate, courtCentreId mandatory; courtScheduleId must be absent. <strong>No courtroom check.</strong></li>
+      <li><code>ReferenceDataCache</code> is <em>not</em> injected in this class (it is injected in <code>SessionsApiValidator</code>).</li>
+    </ul>
+
+    <h4>What must be added</h4>
+    <ol>
+      <li>Inject <code>ReferenceDataCache referenceDataCache</code>.</li>
+      <li>Add public method <code>crownCourtRoomRefusal(CrownSearchAndBookRequest request)</code>:
+        <ul>
+          <li>If <code>request.getCourtRoomId()</code> is null or blank &rarr; return immediately (DRAFT path; never refused).</li>
+          <li>Otherwise call <code>referenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(courtRoomId, courtCentreId)</code>.</li>
+          <li>If the result is empty &rarr; throw <code>new ExtendMultidayHearingException(ErrorCode.COURTROOM_NOT_FOUND)</code>.</li>
+        </ul>
+      </li>
+    </ol>
+
+    <pre><span class="ann">@Inject</span>
+<span class="kw">private</span> <span class="typ">ReferenceDataCache</span> referenceDataCache;
+
+<span class="kw">public void</span> crownCourtRoomRefusal(<span class="typ">CrownSearchAndBookRequest</span> request) {
+    <span class="typ">String</span> courtRoomId = request.getCourtRoomId();
+    <span class="kw">if</span> (courtRoomId == <span class="kw">null</span> || courtRoomId.isBlank()) {
+        <span class="cmt">// No room supplied — DRAFT request; never refused.</span>
+        <span class="kw">return</span>;
+    }
+    <span class="typ">String</span> courtCentreId = request.getCourtCentreId();
+    <span class="kw">boolean</span> roomBelongsToCentre = referenceDataCache
+        .getCpCourtRoomByCourtRoomIdAndCourtCentreId(courtRoomId, courtCentreId)
+        .isPresent();
+    <span class="kw">if</span> (!roomBelongsToCentre) {
+        <span class="kw">throw new</span> <span class="typ">ExtendMultidayHearingException</span>(<span class="typ">ErrorCode</span>.COURTROOM_NOT_FOUND);
+    }
+}</pre>
+
+    <div class="callout callout-warn">
+      <strong>Reference data shape to verify:</strong>
+      <code>ReferenceDataCache.getCpCourtRoomByCourtRoomIdAndCourtCentreId(String roomId, String centreId)</code>
+      exists at lines 165&ndash;169 of <code>ReferenceDataCache.java</code> and returns
+      <code>Optional&lt;CpCourtRoom&gt;</code> (or similar). Confirm the return type before coding
+      the <code>.isPresent()</code> check.
+    </div>
+  </div>
+</div>
+
+<!-- File 3 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listingcourtscheduler-api/&hellip;/api/CourtSchedulerApi.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>
+      Method <code>crownSearchAndBook</code> (lines 631&ndash;654):
+    </p>
+    <ul>
+      <li>Builds <code>CrownSearchAndBookRequest</code> from payload (lines 632&ndash;646).</li>
+      <li>Calls <code>hearingSlotsApiValidator.crownSearchAndBookValidation(sabRequest)</code> at line 648.</li>
+      <li>Calls <code>slotsUpdateService.crownSearchAndBook(sabRequest)</code> at line 652.</li>
+      <li>Exception block (lines 604&ndash;626) catches <code>ExtendMultidayHearingException</code> and renders
+          a 422 body with <code>errorCode</code> and <code>unavailableDates</code>.
+          Currently only <code>NO_AVAILABILITY</code> and <code>INVALID_DATE_RANGE</code> reach here.</li>
+    </ul>
+
+    <h4>What must be added</h4>
+    <ol>
+      <li>After <code>crownSearchAndBookValidation</code>, call
+          <code>hearingSlotsApiValidator.crownCourtRoomRefusal(sabRequest)</code>
+          <strong>before</strong> any search, session creation, or booking release.</li>
+      <li>Extend the existing <code>ExtendMultidayHearingException</code> catch to also emit a flat
+          <code>{"errorCode":"COURTROOM_NOT_FOUND","message":"…"}</code> body when the
+          error code is <code>COURTROOM_NOT_FOUND</code> (the story says the existing
+          catch at ~line 594 on the team branch already renders this correctly once the
+          enum value is present; verify on main that the same catch covers the new value).</li>
+    </ol>
+
+    <div class="diff-block">
+      <div>
+        <span class="diff-label diff-label-before">Before (main, simplified)</span>
+        <pre><span class="cmt">// line 648</span>
+hearingSlotsApiValidator
+    .crownSearchAndBookValidation(sabRequest);
+
+<span class="cmt">// line 652</span>
+<span class="kw">return</span> slotsUpdateService
+    .crownSearchAndBook(sabRequest);</pre>
+      </div>
+      <div>
+        <span class="diff-label diff-label-after">After</span>
+        <pre><span class="cmt">// line 648 — existing</span>
+hearingSlotsApiValidator
+    .crownSearchAndBookValidation(sabRequest);
+
+<span class="cmt">// NEW — room must belong to named court centre</span>
+hearingSlotsApiValidator
+    .crownCourtRoomRefusal(sabRequest);
+
+<span class="cmt">// line 652 — existing, unchanged</span>
+<span class="kw">return</span> slotsUpdateService
+    .crownSearchAndBook(sabRequest);</pre>
+      </div>
+    </div>
+
+    <div class="callout callout-info">
+      <strong>Exception catch block:</strong>
+      Confirm that the existing <code>ExtendMultidayHearingException</code> catch
+      (around lines 604&ndash;626 on main) renders a flat
+      <code>{"errorCode":"…","message":"…"}</code> body for <em>all</em> error codes,
+      not just <code>NO_AVAILABILITY</code>. If it currently short-circuits to
+      <code>unavailableDates</code> for every code, add a branch for
+      <code>COURTROOM_NOT_FOUND</code> that emits the flat shape instead.
+    </div>
+  </div>
+</div>
+
+<!-- File 4 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listingcourtscheduler-api/src/raml/courtscheduler-api.raml</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>
+      The <code>POST /hearings/{hearingId}</code> 422 block (lines 464&ndash;476) documents:
+      <code>NO_SESSION_FOUND</code>, <code>FUTURE_DATE_NOT_ALLOWED</code>,
+      <code>MULTI_DAY_NOT_ALLOWED</code>, <code>NO_ALLOCATION_ON_DATE</code>,
+      <code>NO_AVAILABILITY</code> (with <code>unavailableDates</code>),
+      <code>INVALID_DATE_RANGE</code>.
+    </p>
+    <h4>What must be added</h4>
+    <p>
+      Add <code>COURTROOM_NOT_FOUND</code> as a named 422 response in the same block.
+      Suggested text:
+    </p>
+    <pre><span class="str">"COURTROOM_NOT_FOUND"</span>: the courtRoomId supplied does not belong to the
+  named courtCentreId according to reference data. Nothing is written.
+  Retry with a room that is located at the named court, or omit the room.</pre>
+  </div>
+</div>
+
+<!-- File 5 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-test">TEST</span>
+    <span class="file-path">listingcourtscheduler-api/&hellip;/validator/HearingSlotsApiValidatorTest.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>44 test methods covering existing validations. No tests for courtroom refusal. <code>ReferenceDataCache</code> is not mocked anywhere in this test class.</p>
+
+    <h4>4 tests to add — <code>CrownCourtRoomRefusal</code> nested class</h4>
+    <table>
+      <thead><tr><th>#</th><th>Test name</th><th>Scenario</th><th>Expected outcome</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><code>shouldNotRefuseWhenNoCourtRoomIdSupplied</code></td>
+          <td>Request has null/blank <code>courtRoomId</code> (DRAFT)</td>
+          <td>No exception thrown</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td><code>shouldNotRefuseWhenRoomBelongsToNamedCentre</code></td>
+          <td><code>getCpCourtRoomByCourtRoomIdAndCourtCentreId</code> returns a present Optional</td>
+          <td>No exception thrown</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td><code>shouldRefuseWhenRoomDoesNotBelongToNamedCentre</code></td>
+          <td><code>getCpCourtRoomByCourtRoomIdAndCourtCentreId</code> returns empty Optional</td>
+          <td>Throws <code>ExtendMultidayHearingException</code> with <code>COURTROOM_NOT_FOUND</code></td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td><code>shouldNotRefuseWhenRoomNotKnownToReferenceDataAtAll</code></td>
+          <td>Room id completely unknown (reference data returns empty for all courts)</td>
+          <td>Throws <code>ExtendMultidayHearingException</code> with <code>COURTROOM_NOT_FOUND</code> (unknown room = not at named court)</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout callout-warn">
+      <strong>Note on test 4:</strong>
+      The story says &ldquo;no room named: never refused&rdquo; means no <em>courtRoomId field</em>
+      in the request. A room id that is unknown to reference data is still a foreign-room case
+      and <em>must</em> be refused. Confirm this interpretation with the team (open Q4).
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="changes-listing">5. Listing Changes (4 files)</h2>
+
+<p>Base branch: <strong>main</strong> (cpp-context-listing).</p>
+
+<!-- File 1 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listing-common/&hellip;/service/CourtSchedulerServiceAdapter.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>
+      Method <code>throwIfNoAvailability</code> (lines 310&ndash;317):
+    </p>
+    <pre><span class="kw">private void</span> throwIfNoAvailability(<span class="typ">Response</span> response, <span class="typ">UUID</span> hearingId) {
+    <span class="typ">JsonObject</span> body = <span class="cmt">/* extract JSON */</span>;
+    <span class="kw">if</span> (<span class="str">"NO_AVAILABILITY"</span>.equals(body.getString(<span class="str">"errorCode"</span>))) {
+        <span class="kw">throw new</span> <span class="typ">CrownMultiDayExtensionException</span>(hearingId,
+            <span class="typ">ErrorCode</span>.NO_AVAILABILITY, <span class="cmt">/* unavailableDates */</span>);
+    }
+    <span class="cmt">// Any other 422 falls through — hearing goes unallocated with no message.</span>
+}</pre>
+
+    <h4>What must be added</h4>
+    <p>
+      Also handle <code>COURTROOM_NOT_FOUND</code> so listing propagates the
+      correct code as a named exception rather than silently treating it as
+      &ldquo;no session&rdquo;:
+    </p>
+    <pre><span class="kw">private void</span> throwIfNoAvailability(<span class="typ">Response</span> response, <span class="typ">UUID</span> hearingId) {
+    <span class="typ">JsonObject</span> body = <span class="cmt">/* extract JSON */</span>;
+    <span class="typ">String</span> errorCode = body.getString(<span class="str">"errorCode"</span>);
+
+    <span class="kw">if</span> (<span class="str">"NO_AVAILABILITY"</span>.equals(errorCode)) {
+        <span class="kw">throw new</span> <span class="typ">CrownMultiDayExtensionException</span>(hearingId,
+            <span class="typ">ErrorCode</span>.NO_AVAILABILITY, <span class="cmt">/* unavailableDates */</span>);
+    }
+    <span class="kw">if</span> (<span class="str">"COURTROOM_NOT_FOUND"</span>.equals(errorCode)) {
+        <span class="kw">throw new</span> <span class="typ">CrownMultiDayExtensionException</span>(hearingId,
+            <span class="typ">ErrorCode</span>.COURTROOM_NOT_FOUND, <span class="typ">List</span>.of());
+    }
+}</pre>
+    <div class="callout callout-warn">
+      <strong>Dependency:</strong> <code>CrownMultiDayExtensionException.ErrorCode</code>
+      in the <em>listing</em> domain must also gain <code>COURTROOM_NOT_FOUND</code>
+      (a parallel enum to the court scheduler&rsquo;s
+      <code>ExtendMultidayHearingException.ErrorCode</code>).
+      Locate that enum in <code>listing-domain</code> and add the value there too.
+    </div>
+  </div>
+</div>
+
+<!-- File 2 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-change">CHANGE</span>
+    <span class="file-path">listing-command/listing-command-api/&hellip;/service/CourtScheduleEnrichmentService.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>
+      Method <code>handleCrownListWithoutCourtScheduleIds</code> (lines 1276&ndash;1298)
+      handles CROWN list commands that name a courtroom but no session id:
+    </p>
+    <ul>
+      <li>Single-day: applies Crown fallback (<code>CROWN_FB_LIST</code> source)</li>
+      <li>Multi-day: anchors on FINAL Crown AD session, sizes by aggregated duration</li>
+    </ul>
+    <p>
+      The method <code>applyCrownFallback(HearingListingNeeds)</code> is the
+      single-day path. Currently, if the Crown fallback call returns any 422
+      that is not <code>NO_AVAILABILITY</code>, the exception propagates
+      unchecked and the command fails rather than leaving the hearing unallocated.
+    </p>
+
+    <h4>What must be added (two changes)</h4>
+    <ol>
+      <li>
+        <strong>Update path (<code>applyCrownFallback</code>):</strong>
+        Let a <code>COURTROOM_NOT_FOUND</code> exception propagate upward as a
+        422 with that code, so the update-hearing-for-listing caller receives it
+        directly (approved T26 X1). Do <em>not</em> swallow it as &ldquo;no session&rdquo;.
+      </li>
+      <li>
+        <strong>List path (<code>handleCrownListWithoutCourtScheduleIds</code>):</strong>
+        Catch <code>CrownMultiDayExtensionException</code> with
+        <code>ErrorCode.COURTROOM_NOT_FOUND</code> and list the hearing
+        <em>unallocated</em> (RCA Q-11 &ldquo;keep unallocated&rdquo;)
+        rather than failing the command.
+      </li>
+    </ol>
+
+    <pre><span class="cmt">// In handleCrownListWithoutCourtScheduleIds — list path:</span>
+<span class="kw">try</span> {
+    applyCrownFallback(hearingListingNeeds);
+} <span class="kw">catch</span> (<span class="typ">CrownMultiDayExtensionException</span> e) {
+    <span class="kw">if</span> (e.getErrorCode() == <span class="typ">ErrorCode</span>.COURTROOM_NOT_FOUND) {
+        <span class="cmt">// Room does not belong to named court — list hearing unallocated.</span>
+        listHearingUnallocated(hearingListingNeeds, envelope);
+        <span class="kw">return</span>;
+    }
+    <span class="kw">throw</span> e; <span class="cmt">// re-throw NO_AVAILABILITY etc.</span>
+}</pre>
+
+    <div class="callout callout-info">
+      Lines 1190&ndash;1200 of this file (the no-id block path that looks up
+      sessions by <code>ouCode</code> and <code>roomId</code>) treat any existing
+      session matching those fields as valid. Once the court scheduler check is
+      in place, the T26 wrong-court session will be refused on its next update.
+      Existing bad sessions on environments are a data issue (open Q10).
+    </div>
+  </div>
+</div>
+
+<!-- File 3 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-test">TEST</span>
+    <span class="file-path">listing-common/&hellip;/CourtSchedulerServiceAdapterTest.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>Test class exists. It does not currently test <code>COURTROOM_NOT_FOUND</code> handling in <code>throwIfNoAvailability</code>.</p>
+    <h4>1 test to add</h4>
+    <table>
+      <thead><tr><th>Test method</th><th>Scenario</th><th>Expected</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>shouldThrowCrownMultiDayExtensionExceptionOn422CourtroomNotFound</code></td>
+          <td>Court scheduler returns 422 with <code>{"errorCode":"COURTROOM_NOT_FOUND"}</code></td>
+          <td>Throws <code>CrownMultiDayExtensionException</code> with <code>ErrorCode.COURTROOM_NOT_FOUND</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- File 4 -->
+<div class="gap-card">
+  <div class="gap-card-header">
+    <span class="chip chip-test">TEST</span>
+    <span class="file-path">listing-command/listing-command-api/&hellip;/CourtScheduleEnrichmentServiceTest.java</span>
+  </div>
+  <div class="gap-card-body">
+    <h4>What exists on main</h4>
+    <p>Test class exists. No COURTROOM_NOT_FOUND scenarios covered.</p>
+    <h4>2 tests to add</h4>
+    <table>
+      <thead><tr><th>#</th><th>Test method</th><th>Scenario</th><th>Expected</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><code>shouldPropagate422CourtroomNotFoundOnUpdatePath</code></td>
+          <td>Court scheduler stub returns 422 COURTROOM_NOT_FOUND on update-hearing-for-listing</td>
+          <td>422 propagated to caller; no events emitted; hearing unchanged</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td><code>shouldListHearingUnallocatedWhenCourtroomNotFoundOnListPath</code></td>
+          <td>Court scheduler stub returns 422 COURTROOM_NOT_FOUND on list-court-hearing</td>
+          <td>Hearing listed unallocated; command succeeds; no 422 to caller</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="it-fixes">6. Integration Test Fixes (18 ITs)</h2>
+
+<div class="callout callout-danger">
+  <strong>Why these tests will break after the fix:</strong>
+  The 18 tests listed below call court scheduler with specific (courtCentreId, courtRoomId)
+  pairs that use randomly-generated or seeded room ids not registered in the WireMock
+  reference-data stub. Before the fix this did not matter because the room check did not
+  exist. After the fix, every request that names a room triggers
+  <code>getCpCourtRoomByCourtRoomIdAndCourtCentreId</code>, which calls the
+  WireMock stub. If the stub has no matching entry it returns empty &rarr; 422 COURTROOM_NOT_FOUND,
+  failing tests that expect a 200/booking.
+</div>
+
+<h3>StubUtil helper to add</h3>
+<p>
+  Add a new static helper in
+  <code>listingcourtscheduler-integration-test/&hellip;/utils/StubUtil.java</code>
+  <strong>next to <code>stubGetCpCourtRooms</code> (line 154)</strong>:
+</p>
+<pre><span class="cmt">/**
+ * Register a (courtCentreId, courtRoomId) pair in the reference-data
+ * WireMock stub so the room-belongs-to-court check accepts it.
+ */</span>
+<span class="kw">public static void</span> stubCpCourtRoomAtCentre(
+        <span class="typ">String</span> courtCentreId, <span class="typ">String</span> courtRoomId,
+        <span class="typ">String</span> courtRoomName, <span class="typ">WireMockServer</span> wiremock) {
+
+    wiremock.stubFor(
+        get(urlPathEqualTo(
+            <span class="str">"/referencedata-query-api/query/api/rest/referencedata/courtrooms"</span>))
+        .withQueryParam(<span class="str">"courtRoomId"</span>, equalTo(courtRoomId))
+        .withQueryParam(<span class="str">"courtCentreId"</span>, equalTo(courtCentreId))
+        .withHeader(<span class="str">"Accept"</span>,
+            containing(<span class="str">"application/vnd.referencedata.ou-courtrooms+json"</span>))
+        .willReturn(aResponse()
+            .withStatus(<span class="num">200</span>)
+            .withHeader(<span class="str">"Content-Type"</span>, <span class="str">"application/json"</span>)
+            .withBody(buildCourtRoomBody(
+                courtCentreId, courtRoomId, courtRoomName))));
+}
+
+<span class="kw">private static</span> <span class="typ">String</span> buildCourtRoomBody(
+        <span class="typ">String</span> centreId, <span class="typ">String</span> roomId, <span class="typ">String</span> roomName) {
+    <span class="cmt">// Return the shape the existing stubGetCpCourtRooms JSON files use.</span>
+    <span class="kw">return</span> <span class="str">"{\"courtrooms\":[{\"courtRoomId\":\""</span>
+        + roomId + <span class="str">"\",\"courtCentreId\":\""</span>
+        + centreId + <span class="str">"\",\"courtRoomName\":\""</span>
+        + roomName + <span class="str">"\"}]}"</span>;
+}</pre>
+
+<h3>Affected integration tests</h3>
+
+<h4>CrownFallbackSearchAndBookIT — 9 tests that name a courtroom</h4>
+<table>
+  <thead><tr><th>Test method</th><th>Why it fails</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>shouldMoveHearingToOtherDateAndRoomWhenSingleDayRequestDiffersFromHeldBooking</code></td>
+      <td>Names a room id; ref-data stub won't know it</td>
+      <td>Call <code>stubCpCourtRoomAtCentre(centreId, roomId, …)</code> in setUp/before the call</td>
+    </tr>
+    <tr>
+      <td><code>shouldReturn422NoAvailabilityAndKeepHeldBookingWhenMoveFindsNoSessionAndCannotAutoCreate</code></td>
+      <td>Names a room id</td>
+      <td>Register the room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldAutoCreateFinalLngAdSessionWhenRoomSuppliedAndNoSessionOnDate</code></td>
+      <td>Auto-creates session with a room id</td>
+      <td>Register the room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldAutoCreateDraftGencAdSessionWhenRoomOmittedAndNoSessionOnDate</code></td>
+      <td>May supply a room in the request body</td>
+      <td>Confirm if room id is present; register if so</td>
+    </tr>
+    <tr>
+      <td><code>shouldAutoCreateSessionAtNeverSeededCentreWhenOuCodeSupplied</code></td>
+      <td>Names a room at an unseeded centre</td>
+      <td>Register the room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldAutoCreateDraftSessionAtNeverSeededCentreWhenRoomOmitted</code></td>
+      <td>May supply a room</td>
+      <td>Confirm and register if needed</td>
+    </tr>
+    <tr>
+      <td><code>shouldBookNonDraftSessionWhenCourtRoomIdSuppliedAndSessionAvailable</code></td>
+      <td>Supplies a room id from the existing seeded session</td>
+      <td>Register the room in ref-data stub (use same id as the session)</td>
+    </tr>
+    <tr>
+      <td><code>shouldIgnoreBusinessTypeAndPickAnySessionOnCentrePlusDate</code></td>
+      <td>Names a room</td>
+      <td>Register the room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldClampAllocatedListingStartTimeToSessionStartWhenRequestedTimeOutsideSessionWindow</code></td>
+      <td>Names a room</td>
+      <td>Register the room in ref-data stub</td>
+    </tr>
+  </tbody>
+</table>
+
+<h4>MultiDaySearchAndBookIT — 9 tests that name a courtroom</h4>
+<table>
+  <thead><tr><th>Test method</th><th>Why it fails</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>shouldBookTheNamedCourtRoomWhenARequestWithoutAnAnchorNamesOne</code></td>
+      <td>Names a specific room without anchor</td>
+      <td>Register room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldMoveAnAllocatedBlockIntoTheNamedCourtRoomWhenARequestWithoutAnAnchorChangesItsStart</code></td>
+      <td>Names a room for the target block</td>
+      <td>Register room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldReject422AndKeepTheBlockWhenTheNamedCourtRoomHasOnlyDraftSessionsForAMoveWithoutAnAnchor</code></td>
+      <td>Names a room that must be known but have only DRAFT sessions</td>
+      <td>Register room in ref-data stub (should still resolve to 422 NO_AVAILABILITY, not COURTROOM_NOT_FOUND)</td>
+    </tr>
+    <tr>
+      <td><code>shouldReturnAndBookConsecutiveWeekdaySessionsIncludingAnchor</code></td>
+      <td>May derive room id from anchor session</td>
+      <td>Confirm room id used; register if present in request</td>
+    </tr>
+    <tr>
+      <td><code>shouldMoveHearingWhenReSearchedWithDifferentAnchorAfterExistingAllocation</code></td>
+      <td>May supply room on second call</td>
+      <td>Confirm and register</td>
+    </tr>
+    <tr>
+      <td><code>shouldExtendSingleDayHearingToMultiDayWhenAnchoredOnItsOwnBookedSession</code></td>
+      <td>May supply room from seeded session</td>
+      <td>Confirm and register</td>
+    </tr>
+    <tr>
+      <td><code>shouldRejectExtendIntoPinnedRoomWhenItsTailSessionHasAnotherBusinessType</code></td>
+      <td>Names a pinned room</td>
+      <td>Register room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldExtendIntoPinnedRoomOnTheSessionOfTheBlocksBusinessType</code></td>
+      <td>Names a pinned room</td>
+      <td>Register room in ref-data stub</td>
+    </tr>
+    <tr>
+      <td><code>shouldNotMoveBlockOntoARunThatChangesBusinessTypeAfterTheNewAnchor</code></td>
+      <td>Names a room in the request</td>
+      <td>Register room in ref-data stub</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout callout-info">
+  <strong>Implementation approach:</strong>
+  For each affected test, extract the (courtCentreId, courtRoomId) pair used in the
+  request payload or in the seed data, then call
+  <code>StubUtil.stubCpCourtRoomAtCentre(centreId, roomId, name, wireMockServer)</code>
+  in the test&rsquo;s <code>@BeforeEach</code> or at the top of the test body, before the
+  HTTP call to the app. For tests that derive room id from a seeded session, read the session
+  row from the DB after seeding and pass the actual id.
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="new-tests">7. New Tests</h2>
+
+<h3>Court Scheduler — New ITs (T26 shape)</h3>
+<table>
+  <thead><tr><th>Test name</th><th>Setup</th><th>Call</th><th>Expected</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>shouldReturn422CourtroomNotFoundWhenRoomBelongsToAnotherCentreOnSingleDayUpdate</code></td>
+      <td>Hearing allocated at court A (Southwark). Reference-data stub: room belongs to court A, not court B (Woolwich).</td>
+      <td><code>POST /hearings/{hearingId}</code> (crown.search.and.book) with courtCentreId=B, courtRoomId=A&rsquo;s room, no courtScheduleId</td>
+      <td>422 <code>{"errorCode":"COURTROOM_NOT_FOUND"}</code>; no session created; allocated_listings unchanged; <code>slotsUpdateService</code> never called</td>
+    </tr>
+    <tr>
+      <td><code>shouldReturn422CourtroomNotFoundOnFreshNeverBookedHearing</code></td>
+      <td>Hearing not yet allocated. Reference-data stub: room belongs to another court.</td>
+      <td>Same crown.search.and.book request with foreign room</td>
+      <td>422 COURTROOM_NOT_FOUND; nothing written</td>
+    </tr>
+    <tr>
+      <td><code>shouldReturn422CourtroomNotFoundOnMultiDayResizeRequest</code></td>
+      <td>Hearing allocated as a multi-day block. Reference-data stub: room belongs to another court.</td>
+      <td>Multi-day crown.search.and.book with foreign room</td>
+      <td>422 COURTROOM_NOT_FOUND; block unchanged</td>
+    </tr>
+    <tr>
+      <td><code>shouldReturn422NoAvailabilityNotCourtroomNotFoundWhenRoomIsValidButNoSessions</code></td>
+      <td>Room belongs to named court (stub confirms). No sessions exist on the date.</td>
+      <td>crown.search.and.book with valid room, date with no sessions</td>
+      <td>422 NO_AVAILABILITY (not COURTROOM_NOT_FOUND) — guard test</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Listing — New ITs (using <code>CourtSchedulerServiceStub</code>)</h3>
+<table>
+  <thead><tr><th>Test name</th><th>Stub setup</th><th>Expected</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>shouldReturn422WithCourtroomNotFoundWhenCourtSchedulerRefusesOnUpdate</code></td>
+      <td><code>CourtSchedulerServiceStub.stubMultiDaySearchAndBookFailure(hearingId, 422, "COURTROOM_NOT_FOUND", List.of())</code></td>
+      <td>HTTP 422 returned to caller; no events emitted; hearing db unchanged</td>
+    </tr>
+    <tr>
+      <td><code>shouldListHearingUnallocatedWhenCourtSchedulerReturnsCourtroomNotFoundOnListCommand</code></td>
+      <td>Same stub on list-court-hearing path</td>
+      <td>Command succeeds (HTTP 202/200); hearing recorded as unallocated; COURTROOM_NOT_FOUND not surfaced to caller</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="open-questions">8. Open Questions</h2>
+
+<div class="question-row">
+  <span class="q-code">Q3</span>
+  <div>
+    <strong>Reference data outage behaviour:</strong>
+    If reference data is unavailable when <code>crownCourtRoomRefusal</code> is called,
+    <code>ReferenceDataCache</code> throws a service exception. The court scheduler will
+    answer a 5xx. Listing turns a 5xx into &ldquo;no session&rdquo; on the single-day update/list
+    paths, leaving the hearing unallocated with no message.
+    <br><br>
+    <span class="chip chip-open">Open</span>
+    <strong>Decision needed:</strong> Fail closed (refuse, 5xx) or fail open (carry on without
+    the check)? The story documents this as an accepted side effect but leaves the decision open.
+    Recommend: fail closed (current behaviour when cache throws) until the team explicitly
+    decides otherwise.
+  </div>
+</div>
+
+<div class="question-row">
+  <span class="q-code">Q4</span>
+  <div>
+    <strong>Where to run the check:</strong>
+    Option A (the diff / story proposal): run at the entry point of
+    <code>crownSearchAndBook</code>, before any search. This means a retry of T26&rsquo;s bad
+    request is refused even though a wrong-court session now exists.
+    <br>
+    Option B (RCA action A2): run only before creating a session.
+    This means the check is bypassed if an existing session is found (even a wrong-court one).
+    <br><br>
+    <span class="chip chip-open">Open</span>
+    <strong>Decision needed:</strong> Story leans toward Option A (&ldquo;at the entry&rdquo;).
+    Option A is preferable because it is simpler and prevents booking onto the bad session.
+    Confirm with team before coding.
+  </div>
+</div>
+
+<div class="question-row">
+  <span class="q-code">Q10</span>
+  <div>
+    <strong>Existing wrong-court sessions (data):</strong>
+    T26&rsquo;s invented session (<code>f596c270-&hellip;</code>) remains on ste24.
+    Once the fix is deployed, any update that references this hearing will be refused with
+    COURTROOM_NOT_FOUND — which is correct behaviour, but may surprise the team.
+    <br><br>
+    <span class="chip chip-open">Open</span>
+    <strong>Decision needed:</strong> Remove/correct the bad session on each environment,
+    or leave it and document the expected refusal. Story notes this as tracker Q35 (ste24 stays as-is).
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="merge-order">9. Merge Order &amp; Dependencies</h2>
+
+<ol class="order-list">
+  <li>
+    <strong>Court Scheduler PR</strong> (this story, 5 files + IT fixes) — must land first.
+    It introduces the <code>COURTROOM_NOT_FOUND</code> enum value reused by Bug 3.
+  </li>
+  <li>
+    <strong>Listing PR</strong> (this story, 4 files) — can go in either order relative to
+    court scheduler, but should be deployed after court scheduler is live.
+  </li>
+  <li>
+    <strong>Bug 3 (SPRDT-1670)</strong> — depends on <code>COURTROOM_NOT_FOUND</code>
+    being present in the court scheduler enum. Its standalone listing diff conflicts with
+    this story&rsquo;s listing changes; <strong>do not apply both</strong>.
+  </li>
+</ol>
+
+<div class="callout callout-danger">
+  <strong>Conflict warning:</strong>
+  Bug 3&rsquo;s standalone listing diff conflicts with this story&rsquo;s listing changes
+  and swallows <code>NO_AVAILABILITY</code> on the list path. Apply only this story&rsquo;s
+  listing diff; do not also apply bug 3&rsquo;s standalone listing diff.
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<h2 id="acceptance">10. Acceptance Criteria Mapping</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Acceptance Criterion</th>
+      <th>Covered by</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Allocated single-day Crown hearing + update with foreign room &rarr; 422 COURTROOM_NOT_FOUND, nothing changed (T26)</td>
+      <td>Court scheduler: <code>crownCourtRoomRefusal</code>; Listing: propagates 422; IT: <em>shouldReturn422CourtroomNotFoundWhenRoomBelongsToAnotherCentreOnSingleDayUpdate</em></td>
+      <td><span class="chip chip-bug">Gap</span></td>
+    </tr>
+    <tr>
+      <td>Multi-day block path + fresh hearing: same refusal</td>
+      <td>Court scheduler: same validator; IT: <em>shouldReturn422CourtroomNotFoundOnMultiDayResizeRequest</em> and <em>…FreshNeverBookedHearing</em></td>
+      <td><span class="chip chip-bug">Gap</span></td>
+    </tr>
+    <tr>
+      <td>List command (case creation) with foreign room &rarr; hearing listed unallocated, command does not fail (RCA Q-11)</td>
+      <td>Listing: catch COURTROOM_NOT_FOUND on list path, call <code>listHearingUnallocated</code>; listing IT</td>
+      <td><span class="chip chip-bug">Gap</span></td>
+    </tr>
+    <tr>
+      <td>Valid room, no availability &rarr; still 422 NO_AVAILABILITY, not COURTROOM_NOT_FOUND (guard)</td>
+      <td>Court scheduler: check only triggers when ref-data confirms room not at court; IT: <em>shouldReturn422NoAvailabilityNotCourtroomNotFoundWhenRoomIsValidButNoSessions</em></td>
+      <td><span class="chip chip-bug">Gap</span></td>
+    </tr>
+    <tr>
+      <td>No room named (DRAFT request) &rarr; check does not refuse</td>
+      <td><code>crownCourtRoomRefusal</code>: early return when courtRoomId blank/null; unit test 1</td>
+      <td><span class="chip chip-bug">Gap</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout callout-ok" style="margin-top:32px">
+  <strong>Summary:</strong>
+  All five acceptance criteria are currently unimplemented on main. The fix requires
+  <strong>9 code changes across 2 repositories</strong> (1 enum + 1 validator + 1 controller +
+  1 RAML + 5 test additions in court scheduler; 2 service methods + 2 test additions in listing)
+  plus a <strong>StubUtil helper and 18 IT updates</strong> in the court scheduler integration
+  test module to prevent test regression.
+  The listing PR can be developed in parallel but must not be deployed until the court scheduler
+  PR is live.
+</div>
+
+</main>
+</body>
+</html>
