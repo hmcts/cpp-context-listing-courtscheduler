@@ -1241,6 +1241,7 @@ All settings can be overridden with environment variables. Defaults are shown.
 | Security | `CSCHED_AUTHZ_ENABLED` | `false` (compose: `true`) | Drools authorisation |
 | | `CSCHED_HTTP_AUDIT_ENABLED`, `CSCHED_AUDIT_ENABLED` | `true` (compose) | Audit filter |
 | Logging | `LOG_LEVEL_ROOT` / `LOG_LEVEL_COURTSCHEDULER` | `WARN` / `INFO` | |
+| | `LOG_FORMAT_CONSOLE` | empty (plain text) | `logstash` writes one JSON object per event |
 | Envelope | `courtscheduler.envelope.enabled` | `true` | Turn off only once the UI no longer reads `_metadata` |
 
 Configuration files are in `listingcourtscheduler-api/src/main/resources/`: `application.yaml` plus the `application-{datasource,authz,audit,azure,server-management,integration}.yml` fragments. Secrets can also be mounted as a config tree at `/mnt/secrets/rpe/`.
@@ -1267,7 +1268,13 @@ All are under the context path, e.g. `/listingcourtscheduler-api/rest/courtsched
 
 ### 15.3 Logging
 
-Logs are written as JSON (Logstash encoder). Rota processing logs include `PRF:` timing lines (e.g. download time) and an **execution ID** per file, which you can use to correlate with `rota_process_log` and `rota_file_process_history`.
+Logs go to the console as plain text by default. Set `LOG_FORMAT_CONSOLE=logstash` to write one JSON object per event instead, with the stack trace and the request ids inside the event.
+
+Every line written while a request runs carries the trace id and, when the caller sends the `CPPCLIENTCORRELATIONID` header, that id as well. The `CPPCAUSATION` and `CPPID` headers are picked up too: they are fields of each event in JSON output and are printed on the exit line in plain text. The service only reads these headers; it does not create them, return them or pass them on.
+
+Each request is logged once on the way in, by its controller, with the action and the request body as one line of JSON, and once on the way out with method, path, action, status, duration and the ids. Search-and-book (`POST /hearings/{hearingId}`) also logs the response it returns. Actuator requests are not logged.
+
+Rota processing logs include `PRF:` timing lines (e.g. download time) and an **execution ID** per file, which you can use to correlate with `rota_process_log` and `rota_file_process_history`.
 
 ### 15.4 Operational runbook
 

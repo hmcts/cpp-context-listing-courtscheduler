@@ -18,6 +18,7 @@ import uk.gov.moj.cpp.courtscheduler.api.service.JudiciaryAvailabilityService;
 import uk.gov.moj.cpp.courtscheduler.api.service.SearchAvailableJudiciariesService;
 import uk.gov.moj.cpp.courtscheduler.api.validator.JudiciaryAvailabilityRuleApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.UnprocessableEntityException;
+import uk.gov.moj.cpp.courtscheduler.common.logging.CompactJson;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.FindJudiciaryAvailabilityRequest;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.FindJudiciaryAvailabilityResponse;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.Judiciary;
@@ -68,7 +69,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/add -----
     @Override
     public ResponseEntity<Void> addJudiciaryAvailabilityRule(final AddJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.add.availability.rule");
+        LOG.info("courtscheduler.judiciary.add.availability.rule: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateAddJudiciaryAvailabilityRule(request);
         if (!errors.isEmpty()) {
             throw new UnprocessableEntityException(errors);
@@ -80,7 +81,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/update -----
     @Override
     public ResponseEntity<Void> updateJudiciaryAvailabilityRule(final UpdateJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.update.availability.rule");
+        LOG.info("courtscheduler.judiciary.update.availability.rule: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateUpdateJudiciaryAvailabilityRule(request);
         if (!errors.isEmpty()) {
             throw new UnprocessableEntityException(errors);
@@ -92,7 +93,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/delete -----
     @Override
     public ResponseEntity<Void> deleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.delete.availability.rule");
+        LOG.info("courtscheduler.judiciary.delete.availability.rule: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateDeleteJudiciaryAvailabilityRule(request);
         if (!errors.isEmpty()) {
             throw new UnprocessableEntityException(errors);
@@ -104,7 +105,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/validate-add -----
     @Override
     public ResponseEntity<Map<String, Object>> validateAddJudiciaryAvailabilityRule(final AddJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.add.availability.rule.validate: {}", request);
+        LOG.info("courtscheduler.judiciary.add.availability.rule.validate: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateAddJudiciaryAvailabilityRuleForValidationEndpoint(request, judiciaryAvailabilityService);
         return validationResponse(errors);
     }
@@ -112,7 +113,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/validate-update -----
     @Override
     public ResponseEntity<Map<String, Object>> validateUpdateJudiciaryAvailabilityRule(final UpdateJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.update.availability.rule.validate: {}", request);
+        LOG.info("courtscheduler.judiciary.update.availability.rule.validate: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateUpdateJudiciaryAvailabilityRuleForValidationEndpoint(request, judiciaryAvailabilityService);
         return validationResponse(errors);
     }
@@ -120,7 +121,7 @@ public class JudiciaryAvailabilityApi implements JudiciaryAvailabilityOpenApi {
     // ----- POST /judiciaries/availability-rules/validate-delete -----
     @Override
     public ResponseEntity<Map<String, Object>> validateDeleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
-        LOG.info("courtscheduler.judiciary.delete.availability.rule.validate: {}", request);
+        LOG.info("courtscheduler.judiciary.delete.availability.rule.validate: {}", CompactJson.from(request));
         final JsonObject errors = validator.validateDeleteJudiciaryAvailabilityRuleForValidationEndpoint(request, judiciaryAvailabilityService);
         return validationResponse(errors);
     }

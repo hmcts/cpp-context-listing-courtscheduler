@@ -97,10 +97,6 @@ public class SessionsApiValidator {
     /** Court session wall-clock times are compared with hearing times in Europe/London — must not use JVM default (CI is often UTC). */
     private static final String EUROPE_LONDON = "Europe/London";
     public static final int DEFAULT_DURATION = 180;
-    private static final String PERF_VALIDATE_ADDED_SESSION_PAYLOAD_DUPLICATE_CHECK_MS =
-            "[PERF] validateAddedSessionPayload duplicate check took {} ms";
-    private static final String PERF_VALIDATE_ADDED_SESSION_PAYLOAD_TOTAL_MS =
-            "[PERF] validateAddedSessionPayload total took {} ms";
 
     @Inject
     private SessionsService sessionsService;
@@ -119,8 +115,6 @@ public class SessionsApiValidator {
     private RotaProcessLogService rotaProcessLogService;
 
     public JsonObject getSessionsCreateValidation(final CreateSessionRequestParam createSessionRequestParam) {
-        final long totalStartTime = System.currentTimeMillis();
-
         final String startDateStr = createSessionRequestParam.getRepeatPattern().getStartDate();
         final String endDateStr = normaliseRepeatPatternEndDate(createSessionRequestParam.getRepeatPattern().getEndDate());
         final LocalDate patternStartDate;
@@ -140,41 +134,25 @@ public class SessionsApiValidator {
         final String frequencyStr = createSessionRequestParam.getRepeatPattern().getFrequency();
         final RepeatFrequency repeatFrequency = frequencyStr == null ? null : RepeatFrequency.valueOf(frequencyStr.trim().toUpperCase(Locale.ROOT));
 
-        LOGGER.info("Validating CREATE Sessions input : {}", createSessionRequestParam);
-
-        long stepStart = System.currentTimeMillis();
         final JsonObject repeatPatternValidation = validateRepeatPattern(createSessionRequestParam, patternStartDate, patternEndDate, repeatFrequency);
-        LOGGER.info("[PERF] validateRepeatPattern took {} ms", System.currentTimeMillis() - stepStart);
         if (repeatPatternValidation != EMPTY_JSON_OBJECT) {
-            LOGGER.info("[PERF] getSessionsCreateValidation total took {} ms (early return: repeatPatternValidation)", System.currentTimeMillis() - totalStartTime);
             return repeatPatternValidation;
         }
 
-        stepStart = System.currentTimeMillis();
         final JsonObject sessionValidation = validateSessionsBasicRules(createSessionRequestParam);
-        LOGGER.info("[PERF] validateSessionsBasicRules took {} ms", System.currentTimeMillis() - stepStart);
         if (sessionValidation != EMPTY_JSON_OBJECT) {
-            LOGGER.info("[PERF] getSessionsCreateValidation total took {} ms (early return: sessionValidation)", System.currentTimeMillis() - totalStartTime);
             return sessionValidation;
         }
 
         if(nonNull(createSessionRequestParam.getSessionToBeAdded())){
-            stepStart = System.currentTimeMillis();
-            final JsonObject result = validateSessionToBeAddedPath(createSessionRequestParam, patternStartDate, patternEndDate, repeatFrequency);
-            LOGGER.info("[PERF] validateSessionToBeAddedPath took {} ms", System.currentTimeMillis() - stepStart);
-            LOGGER.info("[PERF] getSessionsCreateValidation total took {} ms", System.currentTimeMillis() - totalStartTime);
-            return result;
+            return validateSessionToBeAddedPath(createSessionRequestParam, patternStartDate, patternEndDate, repeatFrequency);
         }
 
-        stepStart = System.currentTimeMillis();
         final JsonObject businessTypeAndCourtRoomValidationResult = validateBusinessTypesAndCourtRooms(createSessionRequestParam);
-        LOGGER.info("[PERF] validateBusinessTypesAndCourtRooms took {} ms", System.currentTimeMillis() - stepStart);
         if (businessTypeAndCourtRoomValidationResult != EMPTY_JSON_OBJECT) {
-            LOGGER.info("[PERF] getSessionsCreateValidation total took {} ms (early return: businessTypeAndCourtRoomValidation)", System.currentTimeMillis() - totalStartTime);
             return businessTypeAndCourtRoomValidationResult;
         }
 
-        LOGGER.info("[PERF] getSessionsCreateValidation total took {} ms", System.currentTimeMillis() - totalStartTime);
         return EMPTY_JSON_OBJECT;
     }
 
@@ -232,20 +210,15 @@ public class SessionsApiValidator {
                                                     final RepeatFrequency repeatFrequency) {
         LOGGER.debug("getSessionsCreateValidation getSessionToBeAdded not null");
         
-        long stepStart = System.currentTimeMillis();
         final JsonObject addSessionValidationResult = validateAddedSessionPayload(createSessionRequestParam, repeatFrequency);
-        LOGGER.info("[PERF] validateAddedSessionPayload took {} ms", System.currentTimeMillis() - stepStart);
         if(addSessionValidationResult != EMPTY_JSON_OBJECT){
             return addSessionValidationResult;
         }
         LOGGER.debug("getSessionsCreateValidation addSessionValidationResult is empty");
         LOGGER.debug("getSessionsCreateValidation repeatFrequency: {}", repeatFrequency);
         
-        stepStart = System.currentTimeMillis();
-        final JsonObject result = sessionsService.validateSessionIntegrity(createSessionRequestParam.getSessionToBeAdded(), 
+        return sessionsService.validateSessionIntegrity(createSessionRequestParam.getSessionToBeAdded(),
                 patternStartDate, patternEndDate, createSessionRequestParam.getRepeatPattern().getRepeatFor(), repeatFrequency);
-        LOGGER.info("[PERF] validateSessionIntegrity took {} ms", System.currentTimeMillis() - stepStart);
-        return result;
     }
 
     private JsonObject validateBusinessTypesAndCourtRooms(final CreateSessionRequestParam requestParam) {
@@ -265,16 +238,12 @@ public class SessionsApiValidator {
     }
 
     private JsonObject validateSessionBusinessTypeAndCourtRoom(final Session session) {
-        final long totalStartTime = System.currentTimeMillis();
-        
         final JsonObject allDaySplitError = validateAllDaySplitForSession(session);
         if (allDaySplitError != EMPTY_JSON_OBJECT) {
             return allDaySplitError;
         }
 
-        long stepStart = System.currentTimeMillis();
         final Optional<BusinessType> businessTypeOpt = referenceDataCache.getRotaBusinessTypeByCode(session.getBusinessType());
-        LOGGER.info("[PERF] getRotaBusinessTypeByCode took {} ms", System.currentTimeMillis() - stepStart);
         if (businessTypeOpt.isEmpty()) {
             return buildErrorResponse(BUSINESS_TYPE_NOT_FOUND + session.getBusinessType());
         }
@@ -290,11 +259,7 @@ public class SessionsApiValidator {
             return buildErrorResponse("Duration should be supplied for duration-based business type " + session.getBusinessType());
         }
 
-        stepStart = System.currentTimeMillis();
-        final JsonObject result = validateCourtRoomForSession(session, sessionJurisdiction);
-        LOGGER.info("[PERF] validateCourtRoomForSession took {} ms", System.currentTimeMillis() - stepStart);
-        LOGGER.info("[PERF] validateSessionBusinessTypeAndCourtRoom total took {} ms", System.currentTimeMillis() - totalStartTime);
-        return result;
+        return validateCourtRoomForSession(session, sessionJurisdiction);
     }
 
     private JsonObject validateAllDaySplitForSession(final Session session) {
@@ -328,9 +293,7 @@ public class SessionsApiValidator {
 
         // 1. Courtroom must exist in CP reference data (regardless of session jurisdiction).
         // A courtroom shared between court centres has one entry per centre membership.
-        final long stepStart = System.currentTimeMillis();
         final List<CourtRoom> cpCourtRooms = referenceDataCache.getCpCourtRoomsByCourtRoomId(courtRoomId);
-        LOGGER.info("[PERF] getCpCourtRoomsByCourtRoomId took {} ms", System.currentTimeMillis() - stepStart);
         if (cpCourtRooms.isEmpty()) {
             return buildErrorResponse("Courtroom does not exist");
         }
@@ -473,33 +436,22 @@ public class SessionsApiValidator {
     private JsonObject validateAddedSessionPayload(final CreateSessionRequestParam createSessionRequestParam,
                                                    final RepeatFrequency repeatFrequency
     ) {
-        final long totalStartTime = System.currentTimeMillis();
         final Session sessionToBeAdded = createSessionRequestParam.getSessionToBeAdded();
-        final long duplicateCheckStart = System.currentTimeMillis();
 
         final Optional<JsonObject> duplicateError = repeatFrequency == EVERY_MONTH
                 ? findDuplicateErrorForMonthlyPayload(createSessionRequestParam, sessionToBeAdded)
                 : findDuplicateErrorForWeeklyPayload(createSessionRequestParam, sessionToBeAdded);
 
-        LOGGER.info(PERF_VALIDATE_ADDED_SESSION_PAYLOAD_DUPLICATE_CHECK_MS, System.currentTimeMillis() - duplicateCheckStart);
         if (duplicateError.isPresent()) {
-            LOGGER.info(PERF_VALIDATE_ADDED_SESSION_PAYLOAD_TOTAL_MS, System.currentTimeMillis() - totalStartTime);
             return duplicateError.get();
         }
 
-        long stepStart = System.currentTimeMillis();
         final JsonObject businessTypeAndCourtRoomValidationResult = validateSessionBusinessTypeAndCourtRoom(sessionToBeAdded);
-        LOGGER.info("[PERF] validateSessionBusinessTypeAndCourtRoom took {} ms", System.currentTimeMillis() - stepStart);
         if (businessTypeAndCourtRoomValidationResult != EMPTY_JSON_OBJECT) {
-            LOGGER.info(PERF_VALIDATE_ADDED_SESSION_PAYLOAD_TOTAL_MS, System.currentTimeMillis() - totalStartTime);
             return businessTypeAndCourtRoomValidationResult;
         }
 
-        stepStart = System.currentTimeMillis();
-        final JsonObject result = validateSessionToBeAdded(sessionToBeAdded);
-        LOGGER.info("[PERF] validateSessionToBeAdded took {} ms", System.currentTimeMillis() - stepStart);
-        LOGGER.info(PERF_VALIDATE_ADDED_SESSION_PAYLOAD_TOTAL_MS, System.currentTimeMillis() - totalStartTime);
-        return result;
+        return validateSessionToBeAdded(sessionToBeAdded);
     }
 
     private Optional<JsonObject> findDuplicateErrorForMonthlyPayload(final CreateSessionRequestParam createSessionRequestParam,
@@ -565,9 +517,7 @@ public class SessionsApiValidator {
                                                                     final Session sessionToBeAdded) {
         final Set<DayOfWeek> repeatDaysToBeAdded = repeatDaysOf(sessionToBeAdded);
         for (final Session session : createSessionRequestParam.getSessions()) {
-            LOGGER.info("getSessionsCreateValidation getSessionList not null");
             final boolean match = isSameCourtCentreRoomAndBusinessType(session, sessionToBeAdded);
-            LOGGER.info("getSessionsCreateValidation match value : {}", match);
             if (match && hasOverlappingDayWithDuplicateSessionType(repeatDaysToBeAdded, session, sessionToBeAdded)) {
                 LOGGER.info("getSessionsCreateValidation DUPLICATE_SESSIONS");
                 return Optional.of(buildErrorResponse(ErrorMessages.DUPLICATE_SESSIONS));

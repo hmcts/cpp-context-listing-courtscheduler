@@ -73,18 +73,12 @@ public class SlotsSearchService {
     }
 
     public Pair<Integer, List<CourtSchedule>> getCourtSchedules(final HearingSlotRequestParam hearingSlotRequestParam) {
-        final   long startCourtScheduleQuery = System.nanoTime();
         final Pair<Integer, List<CourtSchedule>> courtSchedules = courtScheduleRepository.getCourtSchedules(hearingSlotRequestParam);
-        final long endCourtScheduleQuery = System.nanoTime();
-        LOGGER.info("PRF: Time taken for validation : {}", (endCourtScheduleQuery - startCourtScheduleQuery) / 1_000_000);
 
-        final long startFiltering = System.nanoTime();
         final List<CourtSchedule> overbookingFilteredSchedules = overbookingFilter(courtSchedules.getValue(),
                 hearingSlotRequestParam.showOverbookedSlots(), hearingSlotRequestParam.duration());
         final List<CourtSchedule> filteredCourtSchedules = deduplicateSchedules(overbookingFilteredSchedules);
 
-        final long endFiltering = System.nanoTime();
-        LOGGER.info("PRF: Time taken for filtering : {}", (endFiltering - startFiltering) / 1_000_000);
         return Pair.of(courtSchedules.getKey(), filteredCourtSchedules);
     }
     /* package */ boolean isMultidayCrownSearch(final HearingSlotRequestParam param) {
