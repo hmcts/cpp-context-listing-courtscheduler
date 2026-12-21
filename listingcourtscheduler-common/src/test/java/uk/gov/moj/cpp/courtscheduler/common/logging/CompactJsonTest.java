@@ -109,7 +109,7 @@ class CompactJsonTest {
         return new AllocatedSlot().hearingId(HEARING_ID).duration(20);
     }
 
-    static final class SelfReferencing {
+    private static final class SelfReferencing {
         public SelfReferencing getSelf() {
             return this;
         }

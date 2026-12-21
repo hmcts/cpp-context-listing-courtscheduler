@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -95,7 +96,7 @@ public class RequestLogContextFilter extends OncePerRequestFilter {
         if (value == null || value.isBlank()) {
             return null;
         }
-        final String safe = UNSAFE_CHARACTERS.matcher(value.trim()).replaceAll("_");
+        final String safe = Encode.forJava(UNSAFE_CHARACTERS.matcher(value.trim()).replaceAll("_"));
         return safe.length() <= MAX_VALUE_LENGTH ? safe : safe.substring(0, MAX_VALUE_LENGTH);
     }
 }

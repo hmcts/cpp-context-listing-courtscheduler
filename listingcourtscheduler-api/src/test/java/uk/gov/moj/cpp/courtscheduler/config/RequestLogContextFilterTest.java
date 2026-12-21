@@ -35,7 +35,7 @@ class RequestLogContextFilterTest {
     private static final String CROWN_SEARCH_AND_BOOK = "application/vnd.courtscheduler.crown.search.and.book+json";
     private static final String CORRELATION = "0b0f1a7e-5d6c-4b53-9a52-0d8a4f6f1c11";
     private static final String CAUSATION = "6c1e9f0a-3f0e-4c0e-8a11-1f2e3d4c5b6a";
-    private static final String REQUEST = "d2b1c0af-9e8d-4c7b-a6f5-e4d3c2b1a090";
+    private static final String CPP_ID = "d2b1c0af-9e8d-4c7b-a6f5-e4d3c2b1a090";
     private static final String TRACE_ID = "traceId";
 
     private final RequestLogContextFilter filter = new RequestLogContextFilter();
@@ -63,7 +63,7 @@ class RequestLogContextFilterTest {
 
         assertEquals(CORRELATION, seen.get(RequestLogContextFilter.CORRELATION_ID));
         assertEquals(CAUSATION, seen.get(RequestLogContextFilter.CAUSATION_ID));
-        assertEquals(REQUEST, seen.get(RequestLogContextFilter.REQUEST_ID));
+        assertEquals(CPP_ID, seen.get(RequestLogContextFilter.REQUEST_ID));
         assertEquals("courtscheduler.crown.search.and.book", seen.get(RequestLogContextFilter.ACTION));
     }
 
@@ -100,7 +100,7 @@ class RequestLogContextFilterTest {
         final ILoggingEvent exit = appender.list.get(0);
         final String message = exit.getFormattedMessage();
         assertTrue(message.startsWith("POST " + URI + " action=courtscheduler.crown.search.and.book status=422 durationMs="), message);
-        assertTrue(message.endsWith("correlationId=" + CORRELATION + " causationId=" + CAUSATION + " requestId=" + REQUEST), message);
+        assertTrue(message.endsWith("correlationId=" + CORRELATION + " causationId=" + CAUSATION + " requestId=" + CPP_ID), message);
         assertEquals(CORRELATION, exit.getMDCPropertyMap().get(RequestLogContextFilter.CORRELATION_ID));
     }
 
@@ -208,7 +208,7 @@ class RequestLogContextFilterTest {
         final MockHttpServletRequest request = request();
         request.addHeader(RequestLogContextFilter.CORRELATION_HEADER, CORRELATION);
         request.addHeader(RequestLogContextFilter.CAUSATION_HEADER, CAUSATION);
-        request.addHeader(RequestLogContextFilter.REQUEST_ID_HEADER, REQUEST);
+        request.addHeader(RequestLogContextFilter.REQUEST_ID_HEADER, CPP_ID);
         return request;
     }
 }
