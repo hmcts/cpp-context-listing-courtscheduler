@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import uk.gov.moj.cpp.courtscheduler.api.service.rota.RotaFileCaptureAndProcessTriggerService;
 import uk.gov.moj.cpp.courtscheduler.api.service.rota.RotaRedundantDataCleanerService;
+import uk.gov.moj.cpp.courtscheduler.common.logging.CompactJson;
 import uk.gov.moj.cpp.courtscheduler.openapi.api.RotaslOpenApi;
 
 /**
@@ -34,7 +35,7 @@ public class RotaFileProcessorApi implements RotaslOpenApi {
 
     @Override
     public ResponseEntity<Void> postProcessRotaFiles(final Map<String, Object> body) {
-        LOG.info("courtscheduler.rotasl.process_rota_files: {}", body);
+        LOG.info("courtscheduler.rotasl.process_rota_files: {}", CompactJson.from(body));
         final boolean forItTest = Boolean.TRUE.equals(body == null ? null : body.get("forItTest"));
         // The body's {@code rotaProcess} value picks the processor inside
         // {@link RotaFileCaptureAndProcessTriggerService#captureRotaFilesAndProcessEach}:
@@ -49,7 +50,7 @@ public class RotaFileProcessorApi implements RotaslOpenApi {
 
     @Override
     public ResponseEntity<Void> postCleanRedundantRotaData(final Map<String, Object> body) {
-        LOG.info("courtscheduler.rotasl.clean_redundant_rota_data: {}", body);
+        LOG.info("courtscheduler.rotasl.clean_redundant_rota_data: {}", CompactJson.from(body));
         // Field name per the RAML request schema (courtscheduler.rotasl.clean_redundant_rota_data.json)
         // and the legacy WildFly handler; defaults to 6 when absent.
         final Object monthsValue = body == null ? null : body.get("numberOfPreviousMonthsAndOlder");

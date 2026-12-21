@@ -67,3 +67,8 @@ logging:
   level:
     root: ${LOG_LEVEL_ROOT:WARN}
     uk.gov.moj.cpp.courtscheduler: ${LOG_LEVEL_COURTSCHEDULER:INFO}
+  pattern:
+    correlation: "%correlationId[%X{correlationId:-}] "
+  structured:
+    format:
+      console: ${LOG_FORMAT_CONSOLE:}

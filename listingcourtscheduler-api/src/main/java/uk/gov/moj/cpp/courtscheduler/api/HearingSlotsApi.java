@@ -22,6 +22,7 @@ import uk.gov.moj.cpp.courtscheduler.api.service.SlotsSearchService;
 import uk.gov.moj.cpp.courtscheduler.api.service.SlotsUpdateService;
 import uk.gov.moj.cpp.courtscheduler.api.validator.HearingSlotsApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
+import uk.gov.moj.cpp.courtscheduler.common.logging.CompactJson;
 import uk.gov.moj.cpp.courtscheduler.common.service.AllocatedListingService;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
@@ -84,7 +85,7 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
     @Override
     public ResponseEntity<uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerUpdateHearingSlotsResponse> putUpdateHearingSlots(
             final uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlots body) {
-        LOG.info("courtscheduler.update.hearing.slots: {}", body);
+        LOG.info("courtscheduler.update.hearing.slots: {}", CompactJson.from(body));
         final List<AllocatedSlot> slots = allocatedSlotConverter.convert(writeValueAsJson(body)).getHearingSlots();
         final JsonObject schedules = slotsUpdateService.update(slots);
         return ResponseEntity.ok(objectMapper.convertValue(

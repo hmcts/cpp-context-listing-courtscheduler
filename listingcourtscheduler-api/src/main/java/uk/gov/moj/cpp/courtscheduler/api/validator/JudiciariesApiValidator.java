@@ -8,21 +8,16 @@ import org.springframework.stereotype.Service;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Service
 public class JudiciariesApiValidator {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(JudiciariesApiValidator.class);
     private static final String JUDICIARIES = "judiciaries";
     private static final String SESSIONIDS = "sessionIds";
     private static final String JUDICIARY_ID = "judiciaryId";
     private static final String SKIP_VALIDATIONS = "skipValidations";
 
     public JsonObject validateUnassignJudiciaryRequest(final JsonObject payload) {
-        LOGGER.info("Validating unassign judiciary request : {}", payload);
-
         if (payload == null) {
             return getMessage("Request payload is required");
         }

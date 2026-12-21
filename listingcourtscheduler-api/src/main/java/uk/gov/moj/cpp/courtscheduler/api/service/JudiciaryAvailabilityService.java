@@ -79,8 +79,6 @@ public class JudiciaryAvailabilityService {
     private uk.gov.moj.cpp.courtscheduler.repository.CourtScheduleJudiciaryRepository courtScheduleJudiciaryRepository;
 
     public void addJudiciaryAvailabilityRule(final AddJudiciaryAvailabilityRuleRequest request) {
-        LOGGER.info("Adding judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
-
         final JudiciaryAvailabilityRule entity = new JudiciaryAvailabilityRule();
         entity.setId(randomUUID().toString());
 
@@ -94,8 +92,6 @@ public class JudiciaryAvailabilityService {
     }
 
     public void updateJudiciaryAvailabilityRule(final UpdateJudiciaryAvailabilityRuleRequest request) {
-        LOGGER.info("Updating judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
-
         if (request.getRuleId() == null || request.getRuleId().isEmpty()) {
             throw new IllegalArgumentException("Rule ID is required for update");
         }
@@ -126,8 +122,6 @@ public class JudiciaryAvailabilityService {
     }
 
     public void deleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
-        LOGGER.info("Deleting judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
-
         final JudiciaryAvailabilityRule entity = repository.findById(request.getRuleId()).orElse(null);
         if (entity == null) {
             LOGGER.warn(JUDICIARY_AVAILABILITY_RULE_WITH_ID_NOT_FOUND, Encode.forJava(request.getRuleId()));
@@ -964,8 +958,6 @@ public class JudiciaryAvailabilityService {
      * Returns an error message if the rule is applied to sessions, null otherwise.
      */
     public String validateDeleteJudiciaryAvailabilityRule(final DeleteJudiciaryAvailabilityRuleRequest request) {
-        LOGGER.info("Validating delete for judiciary availability rule: {}", Encode.forJava(String.valueOf(request)));
-
         if (request == null || request.getRuleId() == null || request.getRuleId().isEmpty()) {
             return RULE_ID_REQUIRED;
         }

@@ -49,6 +49,7 @@ import uk.gov.moj.cpp.courtscheduler.api.validator.JudiciariesApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.ProvisionalBookingApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.SessionsApiValidator;
 import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
+import uk.gov.moj.cpp.courtscheduler.common.logging.CompactJson;
 import uk.gov.moj.cpp.courtscheduler.common.service.AllocatedListingService;
 import uk.gov.moj.cpp.courtscheduler.common.service.JudiciaryAssignmentService;
 import uk.gov.moj.cpp.courtscheduler.common.service.JudiciaryUnassignmentService;
@@ -252,7 +253,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     @Override
     public ResponseEntity<Void> postCourtschedulerCreateCourtschedule(final CreateSessionRequestParam body) {
-        LOG.info("courtscheduler.create requested: {}", body);
+        LOG.info("courtscheduler.create requested: {}", CompactJson.from(body));
         applyLegacyCreateDefaults(body);
 
         final JsonObject validate = sessionsApiValidator.getSessionsCreateValidation(body);
@@ -400,7 +401,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     @Override
     public ResponseEntity<AssignCourtroomResponse> postCourtschedulerAssignCourtroom(final AssignCourtroomRequest courtschedulerAssignCourtroom) {
-        LOG.info("courtscheduler.assign.courtroom requested: {}", Encode.forJava(String.valueOf(courtschedulerAssignCourtroom)));
+        LOG.info("courtscheduler.assign.courtroom requested: {}", CompactJson.from(courtschedulerAssignCourtroom));
 
         final JsonObject validate = sessionsApiValidator.getAssignCourtroomValidation(courtschedulerAssignCourtroom);
         if (!validate.isEmpty()) {
@@ -413,10 +414,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     @Override
     public ResponseEntity<CourtScheduleDeleteResponse> postCourtschedulerDeleteCourtschedule(final SessionsParam courtschedulerDelete) {
-        final String safeCourtschedulerDelete = Encode.forJava(String.valueOf(courtschedulerDelete))
-                .replace('\n', '_')
-                .replace('\r', '_');
-        LOG.info("courtscheduler.delete requested: {}", safeCourtschedulerDelete);
+        LOG.info("courtscheduler.delete requested: {}", CompactJson.from(courtschedulerDelete));
 
         final CourtScheduleDeleteResponse response = sessionsService.deleteCourtScheduleSessions(courtschedulerDelete);
 
@@ -425,7 +423,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     @Override
     public ResponseEntity<Void> postCourtschedulerUpdateCourtscheduleEdit(final UpdateCourtSchedule body) {
-        LOG.info("courtscheduler.update requested: {}", body);
+        LOG.info("courtscheduler.update requested: {}", CompactJson.from(body));
 
         final JsonObject validate = sessionsApiValidator.getSessionsUpdateValidation(body);
         if (!validate.isEmpty()) {
@@ -447,7 +445,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     @Override
     public ResponseEntity<Void> postCourtschedulerSessionJudiciary(final Map<String, Object> body) {
         final String contentType = request.getContentType() == null ? "" : request.getContentType();
-        LOG.info("/session ContentType={}, body={}", contentType, body);
+        LOG.info("/session ContentType={}, body={}", contentType, CompactJson.from(body));
 
         if (contentType.contains(ASSIGN_MT.substring(0, ASSIGN_MT.indexOf('+')))) {
             return assignJudiciary(body);
@@ -503,7 +501,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     /** POST /sessions/bulk-assign-judiciaries — replace-all judiciary assignment. */
     @Override
     public ResponseEntity<Void> postBulkAssignJudiciaries(final AssignJudiciaryToSessionsRequest dto) {
-        LOG.info("courtscheduler.assign-judiciary-to-sessions requested: {}", Encode.forJava(String.valueOf(dto)));
+        LOG.info("courtscheduler.assign-judiciary-to-sessions requested: {}", CompactJson.from(dto));
         try {
             judiciaryAssignmentService.assignJudiciaryToSessions(dto, UUID.randomUUID().toString());
         } catch (final IllegalArgumentException e) {
@@ -517,7 +515,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     /** POST /sessions/remove-all-judiciaries — remove all judiciary from the given sessions. */
     @Override
     public ResponseEntity<Void> postRemoveAllJudiciaries(final Map<String, Object> body) {
-        LOG.info("courtscheduler.remove-all-judiciary requested: {}", body);
+        LOG.info("courtscheduler.remove-all-judiciary requested: {}", CompactJson.from(body));
         final JsonObject payload = toJsonObject(body);
 
         if (!payload.containsKey("courtScheduleIds") || payload.isNull("courtScheduleIds")) {
@@ -568,7 +566,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     /** POST /hearings — list a hearing into already-chosen court sessions (was PUT /list/hearingslots). */
     @Override
     public ResponseEntity<ListHearingSlotsResponse> postListHearingsInSessions(final RequestedSlots body) {
-        LOG.info("courtscheduler.list.hearings-in-sessions: {}", body);
+        LOG.info("courtscheduler.list.hearings-in-sessions: {}", CompactJson.from(body));
         final RequestedSlots requested = listHearingSlotConverter.convert(toJson(body));
         final JsonObject validate = hearingSlotsApiValidator.listHearingSlotsValidation(requested.getHearingSlots());
         if (!validate.isEmpty()) {
@@ -585,9 +583,17 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     public ResponseEntity<Map<String, Object>> postSearchAndBookHearing(final String hearingId,
                                                                         final Map<String, Object> body) {
         final String contentType = request.getContentType() == null ? "" : request.getContentType();
-        LOG.info("POST /hearings/{} ContentType={}, body={}", hearingId, contentType, body);
+        LOG.info("POST /hearings/{} ContentType={}, body={}", Encode.forJava(hearingId), contentType, CompactJson.from(body));
 
-        final JsonObject payload = toJsonObject(body);
+        final ResponseEntity<Map<String, Object>> response = searchAndBookHearing(hearingId, contentType, toJsonObject(body));
+        LOG.info("POST /hearings/{} response: status={}, body={}",
+                Encode.forJava(hearingId), response.getStatusCode().value(), CompactJson.from(response.getBody()));
+        return response;
+    }
+
+    private ResponseEntity<Map<String, Object>> searchAndBookHearing(final String hearingId,
+                                                                     final String contentType,
+                                                                     final JsonObject payload) {
         try {
             if (contentType.contains(CROWN_SAB_MT)) {
                 return crownSearchAndBook(hearingId, payload);
@@ -880,7 +886,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     @SuppressWarnings({"rawtypes", "unchecked"})
     public ResponseEntity<Void> postValidate(final Map<String, Object> body) {
         final String contentType = request.getContentType() == null ? "" : request.getContentType();
-        LOG.info("courtscheduler.validate ContentType={}", contentType);
+        LOG.info("courtscheduler.validate ContentType={}, body={}", contentType, CompactJson.from(body));
 
         final JsonObject validate;
         if (contentType.startsWith(CREATE_MT.substring(0, CREATE_MT.indexOf('+')))) {
@@ -911,6 +917,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     @SkipEnvelope
     @SuppressWarnings({"rawtypes", "unchecked"})
     public ResponseEntity<Void> postValidateSessionAvailability(final Map<String, Object> body) {
+        LOG.info("courtscheduler.validate.session.availability: {}", CompactJson.from(body));
         final JsonObject validate = sessionsApiValidator.getSessionsAvailabilityValidation(
                 validateSessionAvailabilityRequestParamConverter.convert(toJsonObject(body)));
         if (!validate.isEmpty()) {
@@ -925,7 +932,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     @Override
     public ResponseEntity<uk.gov.moj.cpp.courtscheduler.openapi.model.CourtschedulerCreateProvisionalBookingResponse> postCreateProvisionalBooking(final ProvisionalBookingSlots body) {
-        LOG.info("courtscheduler.create.unconfirmed.booking: {}", Encode.forJava(String.valueOf(body)));
+        LOG.info("courtscheduler.create.unconfirmed.booking: {}", CompactJson.from(body));
         final ProvisionalBookingSlots slots = provisionalSlotConverter.convert(toJson(body));
         final JsonObject validate = provisionalBookingApiValidator.createProvisionalBookingValidation(slots);
         if (!validate.isEmpty()) {

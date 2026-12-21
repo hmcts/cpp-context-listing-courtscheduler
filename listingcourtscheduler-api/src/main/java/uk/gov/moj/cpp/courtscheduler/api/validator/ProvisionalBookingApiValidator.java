@@ -37,7 +37,6 @@ public class ProvisionalBookingApiValidator {
         if (provisionalBookingSlots != null
                 && provisionalBookingSlots.getProvisionalSlots() != null
                 && !provisionalBookingSlots.getProvisionalSlots().isEmpty()) {
-            LOGGER.info("Processing provisionalBooking with payload : {}", provisionalBookingSlots);
             try {
                 if (isPostPayloadValid(provisionalBookingSlots.getProvisionalSlots())) {
                     LOGGER.info("Payload Validation Passed");
@@ -47,7 +46,7 @@ public class ProvisionalBookingApiValidator {
                 LOGGER.error("provisionalSlot payload is incorrect : {}", Encode.forJava(converterException.getMessage()));
                 return getMessage(PAYLOAD_NOT_CORRECT);
             }
-            LOGGER.info("Mandatory data missing on Provisional Booking Payload : {}", provisionalBookingSlots);
+            LOGGER.info("Mandatory data missing on Provisional Booking Payload");
             return getMessage(MANDATORY_DATA_MISSING);
         } else {
             return getMessage(PAYLOAD_CANNOT_EMPTY);
@@ -55,8 +54,6 @@ public class ProvisionalBookingApiValidator {
     }
 
     public JsonObject getProvisionalBookingValidation(final String bookingIds) {
-        LOGGER.info("Validating BookingIds : {}", bookingIds);
-
         final Optional<String> optionalBookingIds = ofNullable(bookingIds);
 
         if (optionalBookingIds.isEmpty()) {

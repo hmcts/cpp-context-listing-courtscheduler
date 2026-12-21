@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import jakarta.inject.Inject;
 
+import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,7 +58,7 @@ public class ReferenceDataMapperService {
         this.judiciaries = isEmpty(judiciaries) ? referenceDataCache.getJudiciaries() : judiciaries;
 
         final Optional<Judiciary> judiciaryOptional = getJudiciaryByEmail(email);
-        logger.debug("judiciary found for email {} with judiciary : {}", email, judiciaryOptional.orElse(null));
+        logger.debug("judiciary lookup for email {} found: {}", email, judiciaryOptional.isPresent());
         return judiciaryOptional;
     }
 
@@ -69,7 +70,7 @@ public class ReferenceDataMapperService {
         final Optional<Judiciary> judiciaryOptional = judiciaries.stream()
                 .filter(judiciary -> equalsIgnoreCase(judiciaryId, judiciary.getId()))
                 .findFirst();
-        logger.debug("judiciary found for id {} with judiciary : {}", judiciaryId, judiciaryOptional.orElse(null));
+        logger.debug("judiciary lookup for id {} found: {}", Encode.forJava(judiciaryId), judiciaryOptional.isPresent());
         return judiciaryOptional;
     }
 
