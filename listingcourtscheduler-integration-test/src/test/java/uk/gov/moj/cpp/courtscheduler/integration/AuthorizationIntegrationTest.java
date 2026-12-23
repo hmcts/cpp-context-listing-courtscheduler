@@ -1,7 +1,6 @@
 package uk.gov.moj.cpp.courtscheduler.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static uk.gov.moj.cpp.courtscheduler.integration.utils.StubUtil.setupUserWithOnlyGroup;
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -121,23 +120,6 @@ class AuthorizationIntegrationTest extends IntegrationTestBase {
 
         assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isEqualTo("{\"error\":\"SESSION_NOT_AVAILABLE\"}");
-    }
-
-    // I11b: "System Users" (the real users-groups name) is accepted by the bulk rule only
-    @Test
-    void systemUsersGroupName_reachesTheBulkReservationButNotTheSingleReserve() {
-        final UUID realSystemUser = UUID.randomUUID();
-        setupUserWithOnlyGroup(realSystemUser.toString(), "System Users");
-
-        final ResponseEntity<String> bulk = post(BULK_PATH, realSystemUser, BULK_MT, bulkBodyForAnUnknownSession());
-        assertThat(bulk.getStatusCode()).isNotEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(bulk.getStatusCode().value()).isEqualTo(422);
-
-        final ResponseEntity<String> single = post("/unconfirmedBooking", realSystemUser,
-                "application/vnd.courtscheduler.create.unconfirmed.booking+json",
-                "{\"provisionalSlots\":[{\"courtScheduleId\":\"" + UUID.randomUUID()
-                        + "\",\"hearingStartTime\":\"2026-12-22T10:00:00.000Z\"}]}");
-        assertThat(single.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     private static String bulkBodyForAnUnknownSession() {

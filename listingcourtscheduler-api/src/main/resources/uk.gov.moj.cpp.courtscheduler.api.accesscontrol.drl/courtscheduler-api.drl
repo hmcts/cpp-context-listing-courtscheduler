@@ -251,14 +251,12 @@ rule "API - Action - courtscheduler.create.unconfirmed.booking"
     $outcome.setSuccess(true);
 end
 
-// LPT-2770 Part A: bulk form of courtscheduler.create.unconfirmed.booking; same callers.
-// "System Users" is the name real users-groups gives the system group. It is accepted by this
-// rule only; every existing rule still names SYSTEM_USERS alone.
+// CRA-468: bulk form of courtscheduler.create.unconfirmed.booking; same callers, same groups.
 rule "API - Action - courtscheduler.create.unconfirmed.bookings.bulk"
   when
     $outcome: Outcome();
     $action: Action(name == "courtscheduler.create.unconfirmed.bookings.bulk");
-        eval(userAndGroupProvider.isMemberOfAnyOfTheSuppliedGroups($action, SecurityGroupConstants.SYSTEM_USERS, "System Users"));
+        eval(userAndGroupProvider.isMemberOfAnyOfTheSuppliedGroups($action, SecurityGroupConstants.systemUserRoles()));
   then
     $outcome.setSuccess(true);
 end
