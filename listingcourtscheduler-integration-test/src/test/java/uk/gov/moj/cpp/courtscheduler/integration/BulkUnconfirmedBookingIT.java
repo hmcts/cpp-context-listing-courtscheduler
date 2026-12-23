@@ -188,6 +188,51 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
         }
     }
 
+    // I6c (CRA-468): single reserves racing a bulk one on one session never exceed max_slot. Both
+    // paths take the same session row lock, so every hold is counted after the previous commit.
+    @Test
+    void singleAndBulkRequestsRacingOnOneSessionNeverHoldMoreThanTheSessionHas() throws Exception {
+        final int maxSlots = 10;
+        final int singles = 6;
+        final ExecutorService threads = Executors.newFixedThreadPool(singles + 1);
+        try {
+            for (int round = 0; round < 5; round++) {
+                final CourtSchedule session = slotSession(maxSlots, false);
+                final CountDownLatch start = new CountDownLatch(1);
+                final Future<Response> bulkCall = threads.submit(() -> {
+                    start.await();
+                    return bulk(newRequestId(), session, maxSlots);
+                });
+                final List<Future<Response>> singleCalls = new ArrayList<>();
+                for (int i = 0; i < singles; i++) {
+                    singleCalls.add(threads.submit(() -> {
+                        start.await();
+                        return single(session);
+                    }));
+                }
+                start.countDown();
+
+                final List<String> bulkIds = granted(bulkCall.get(30, SECONDS));
+                int singleHolds = 0;
+                for (final Future<Response> call : singleCalls) {
+                    final Response response = call.get(30, SECONDS);
+                    final String body = response.readEntity(String.class);
+                    if (response.getStatus() == OK.getStatusCode()) {
+                        singleHolds++;
+                    } else {
+                        assertThat("a refused single reserve must be a 422: " + body, response.getStatus(), is(UNPROCESSABLE));
+                    }
+                }
+
+                assertThat(bulkIds.size() + singleHolds, is(maxSlots));
+                assertThat(rowsOn(session), is(maxSlots));
+                assertThat(slotsLeft(session), is(0));
+            }
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
     // I6b (AC4): a concurrent replay waits for the first call and answers its ids
     @Test
     void twoConcurrentCallsWithTheSameRequestIdHoldOnce() throws Exception {
@@ -372,6 +417,15 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
 
     private Response bulk(final String requestId, final CourtSchedule session, final int numberOfSlots) {
         return postCommand(BULK_PATH, BULK_MT, SYSTEM_USER_ID, bulkBody(requestId, session, numberOfSlots));
+    }
+
+    /** One {@code POST /unconfirmedBooking} hold on the session, under a fresh booking id. */
+    private Response single(final CourtSchedule session) {
+        final JSONObject slot = new JSONObject()
+                .put("courtScheduleId", session.getCourtScheduleId())
+                .put("hearingStartTime", session.getSessionDate() + "T10:00:00.000Z");
+        return postCommand("/unconfirmedBooking", "application/vnd.courtscheduler.create.unconfirmed.booking+json",
+                SYSTEM_USER_ID, new JSONObject().put("provisionalSlots", new JSONArray().put(slot)).toString());
     }
 
     private static String bulkBody(final String requestId, final CourtSchedule session, final int numberOfSlots) {
