@@ -189,6 +189,42 @@ class ReservationServiceTest {
         assertThat(slot.getSource(), is("RESERVE_UNCONFIRMED_SLOT"));
     }
 
+    // CRA-468: the capacity check and the write must not interleave with another reservation into
+    // the same session (single or bulk), so each requested session row is locked first.
+    @Test
+    void reserveAllLocksTheRequestedSessionsBeforeCheckingCapacity() {
+        givenSessionExists();
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of());
+        when(sessionsService.validateSessionAvailabilityListMode(List.of(SESSION_ID), 60)).thenReturn(Optional.empty());
+        when(courtScheduleRepository.saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean()))
+                .thenReturn(new Result().msg(SUCCESS).success(true));
+
+        reservationService.reserveAll(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60)));
+
+        final InOrder inOrder = inOrder(courtScheduleRepository, sessionsService);
+        inOrder.verify(courtScheduleRepository).findByIdForUpdate(SESSION_ID);
+        inOrder.verify(sessionsService).validateSessionAvailabilityListMode(List.of(SESSION_ID), 60);
+        inOrder.verify(courtScheduleRepository).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    // CRA-468: ascending id order, each once, so two reservations sharing sessions cannot deadlock.
+    @Test
+    void reserveAllLocksEachRequestedSessionOnceInAscendingIdOrder() {
+        givenSessionsExist(CS_3, CS_1, CS_2);
+        when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of());
+        when(courtScheduleRepository.saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean()))
+                .thenReturn(new Result().msg(SUCCESS).success(true));
+
+        reservationService.reserveAll(BOOKING_ID, List.of(
+                slotRequest(CS_3, null), slotRequest(CS_1, null), slotRequest(CS_2, null), slotRequest(CS_1, null)));
+
+        final InOrder inOrder = inOrder(courtScheduleRepository);
+        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_1);
+        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_2);
+        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_3);
+        verify(courtScheduleRepository, times(3)).findByIdForUpdate(anyString());
+    }
+
     // The re-pick wipe used to be inherited: a reservation's hearing_id WAS the bookingId, so
     // saveBookedSlots' own hearing-wide release covered it. Reservations now live in booking_id,
     // so that release no longer sees them and reserveAll must ask for it explicitly. Without this

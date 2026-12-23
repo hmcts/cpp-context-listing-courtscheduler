@@ -197,6 +197,7 @@ public class ReservationService {
     @Transactional
     public List<AllocatedSlot> reserveAll(final String bookingId, final List<ProvisionalSlot> requestedSlots) {
 
+        lockRequestedSessions(requestedSlots);
         final Set<String> ownHeldCourtScheduleIds = guardAgainstConfirmedAllocation(bookingId);
 
         final List<AllocatedSlot> slots = new ArrayList<>();
@@ -390,6 +391,26 @@ public class ReservationService {
         slot.setSource(SOURCE_RESERVE_UNCONFIRMED_SLOT);
         slot.setExpiresAt(LocalDate.now(ZoneOffset.UTC));
         return slot;
+    }
+
+    /**
+     * CRA-468: locks every requested session row until this transaction ends, so the capacity
+     * check in {@link #toReservedSlot} and the write that follows cannot interleave with another
+     * reservation into the same session. {@link #reserveBulk} takes the same lock, so single and
+     * bulk holds queue behind each other instead of overbooking a session that forbids it.
+     *
+     * <p>Locked in ascending id order, so two single reservations sharing sessions can never
+     * deadlock; a bulk reservation locks one session and then waits on nothing else. An unknown
+     * id locks nothing and is refused later by {@link #toReservedSlot}, as before. The days of a
+     * Crown multi-day run are not locked: that path never refuses for capacity.
+     */
+    private void lockRequestedSessions(final List<ProvisionalSlot> requestedSlots) {
+        requestedSlots.stream()
+                .map(ProvisionalSlot::getCourtScheduleId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .forEach(courtScheduleRepository::findByIdForUpdate);
     }
 
     /**
