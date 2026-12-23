@@ -20,7 +20,7 @@ public record HearingSlotRequestParam(String panel,
                                       String duration,
                                       String status,
                                       String jurisdiction,
-                                      // LPT-2770: optional capacity filter; null when not sent
+                                      // CRA-469: optional capacity filter; null when not sent
                                       Integer minAvailableSlots) {
 
     private static final String CROWN = "CROWN";
@@ -34,7 +34,7 @@ public record HearingSlotRequestParam(String panel,
      */
     public static final int FULL_DAY_DURATION_MINS = 360;
 
-    /** LPT-2770: every caller that predates minAvailableSlots. */
+    /** CRA-469: every caller that predates minAvailableSlots. */
     public HearingSlotRequestParam(final String panel, final String sessionStartDate, final String sessionEndDate,
                                    final String exactHearingStartDateTime, final String oucodeL2Code, final String ouCode,
                                    final String pageSize, final String pageNumber, final String courtRoomId,
@@ -94,7 +94,7 @@ public record HearingSlotRequestParam(String panel,
                 Objects.equals(duration(), that.duration()) &&
                 Objects.equals(status(), that.status()) &&
                 Objects.equals(jurisdiction(), that.jurisdiction()) &&
-                Objects.equals(minAvailableSlots(), that.minAvailableSlots()); // LPT-2770
+                Objects.equals(minAvailableSlots(), that.minAvailableSlots()); // CRA-469
     }
 
     @Override
@@ -102,6 +102,6 @@ public record HearingSlotRequestParam(String panel,
         return Objects.hash(panel(), sessionStartDate(), sessionEndDate(), exactHearingStartDateTime(), oucodeL2Code(),
                 ouCode(), pageSize(), pageNumber(), courtRoomId(), courtRoomNumber(),
                 businessType(), courtSession(), isSlotBased(), hearingStartTime(), showOverbookedSlots(), duration(),
-                status(), jurisdiction(), minAvailableSlots()); // LPT-2770
+                status(), jurisdiction(), minAvailableSlots()); // CRA-469
     }
 }

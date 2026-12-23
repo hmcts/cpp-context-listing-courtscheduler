@@ -31,7 +31,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * LPT-2770: GET /hearingslots picks the search method from minAvailableSlots. With the parameter
+ * CRA-469: GET /hearingslots picks the search method from minAvailableSlots. With the parameter
  * the controller must call {@code searchWithMinAvailableSlots} on the injected bean, so the
  * REPEATABLE READ annotation applies; without it, {@code search} exactly as before.
  */
@@ -91,7 +91,7 @@ class HearingSlotsApiTest {
         verifyNoInteractions(slotsSearchService);
     }
 
-    // LPT-2770: Spring binds "2 5" as 25 and "0x19" as 25, so the raw query value is checked first
+    // CRA-469: Spring binds "2 5" as 25 and "0x19" as 25, so the raw query value is checked first
     @ParameterizedTest(name = "raw minAvailableSlots \"{0}\" is rejected")
     @ValueSource(strings = {"2 5", "0x19", "+25", "2147483648"})
     void shouldRejectARawMinAvailableSlotsThatIsNotPlainDecimal(final String raw) {
@@ -104,7 +104,7 @@ class HearingSlotsApiTest {
         verifyNoInteractions(slotsSearchService, validator);
     }
 
-    // LPT-2770: plain decimal, a negative (left to the validator) and blank (treated as not sent) pass the raw check
+    // CRA-469: plain decimal, a negative (left to the validator) and blank (treated as not sent) pass the raw check
     @ParameterizedTest(name = "raw minAvailableSlots \"{0}\" passes the raw check")
     @ValueSource(strings = {"25", "-1", " "})
     void shouldAcceptARawMinAvailableSlotsThatIsPlainDecimalOrBlank(final String raw) {

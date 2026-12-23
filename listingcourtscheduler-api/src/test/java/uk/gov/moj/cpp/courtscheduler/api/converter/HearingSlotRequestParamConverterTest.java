@@ -259,9 +259,9 @@ class HearingSlotRequestParamConverterTest {
         return stringToJsonObjectConverter.convert(fileToString("/test-data/courtscheduler.no.fields.get.hearing.slots.json"));
     }
 
-    // --- LPT-2770: minAvailableSlots ---
+    // --- CRA-469: minAvailableSlots ---
 
-    /** LPT-2770: the minimal request map, as HearingSlotsApi builds it (every value a string). */
+    /** CRA-469: the minimal request map, as HearingSlotsApi builds it (every value a string). */
     private static JsonObjectBuilder minimalRequest() {
         return createObjectBuilder()
                 .add(RequestParameterConstant.PANEL.getLabel(), ADULT_2)
@@ -273,7 +273,7 @@ class HearingSlotRequestParamConverterTest {
     }
 
     @Test
-    void shouldMapMinAvailableSlots() { // LPT-2770 C1
+    void shouldMapMinAvailableSlots() { // CRA-469 C1
         final JsonObject json = minimalRequest()
                 .add(RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel(), "25")
                 .build();
@@ -284,14 +284,14 @@ class HearingSlotRequestParamConverterTest {
     }
 
     @Test
-    void shouldReturnNullMinAvailableSlotsWhenAbsent() { // LPT-2770 C2
+    void shouldReturnNullMinAvailableSlotsWhenAbsent() { // CRA-469 C2
         final HearingSlotRequestParam param = hearingSlotRequestParamConverter.convert(minimalRequest().build());
 
         assertNull(param.minAvailableSlots());
     }
 
     @Test
-    void shouldThrowWhenMinAvailableSlotsNotANumber() { // LPT-2770 C3
+    void shouldThrowWhenMinAvailableSlotsNotANumber() { // CRA-469 C3
         final JsonObject json = minimalRequest()
                 .add(RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel(), "abc")
                 .build();

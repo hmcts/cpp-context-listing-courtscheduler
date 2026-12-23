@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * LPT-2770: the optional minAvailableSlots capacity filter on the hearing-slots search. The
+ * CRA-469: the optional minAvailableSlots capacity filter on the hearing-slots search. The
  * filter is applied in SQL, so the page and the total must both reflect it.
  *
  * <p>Requests send no isSlotBased unless stated, so the new predicate alone has to keep
@@ -119,7 +119,7 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
         final Pair<Integer, List<uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule>> pageTwo =
                 courtScheduleRepository.getCourtSchedules(request(DEFAULT_MIN_AVAILABLE_SLOTS, "2", "2"));
 
-        // LPT-2770: failing sessions sort first and between the qualifying ones, so paging the
+        // CRA-469: failing sessions sort first and between the qualifying ones, so paging the
         // unfiltered rows and dropping failures afterwards would give different pages
         assertEquals(3, pageOne.getKey());
         assertEquals(qualifying.subList(0, 2), idsInOrder(pageOne));
@@ -238,7 +238,7 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
     }
 
     /**
-     * LPT-2770: a CROWN multi-day search (over 360 minutes) with a businessType is forced to
+     * CRA-469: a CROWN multi-day search (over 360 minutes) with a businessType is forced to
      * duration-based AD sessions; the capacity filter only admits slot-based ones, so nothing can
      * match. Run with the request the service builds, against consecutive slot-based AD sessions
      * that would qualify on capacity alone.

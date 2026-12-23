@@ -82,7 +82,7 @@ System user UUID is read from `courtscheduler.system-user-id` (env: `COURTSCHEDU
 | `POST /courtschedule/assign.courtroom` | `CourtScheduleController` | `SessionsService.assignCourtroom` |
 | `GET /courtschedule/search.court-schedules-by-id` | `CourtScheduleController` | `SessionsService.getCourtSchedulesById` |
 | `PUT /hearingslots` | [`HearingSlotsController`](src/main/java/uk/gov/moj/cpp/courtscheduler/controllers/HearingSlotsController.java) | `SlotsUpdateService.update` |
-| `GET /hearingslots` | `HearingSlotsController` | `SlotsSearchService.search` |
+| `GET /hearingslots` | `HearingSlotsController` | `SlotsSearchService.search`; with `minAvailableSlots` (CRA-469), `SlotsSearchService.searchWithMinAvailableSlots` (read-only, REPEATABLE READ) |
 | `DELETE /hearingslots/{hearingId}` | `HearingSlotsController` | `SlotsRemoveService.remove` |
 | `PUT /list/hearingslots` | `HearingSlotsController` | `SlotsUpdateService.listHearingSlots` |
 | `PUT /searchupdate/hearingslots` | `HearingSlotsController` | `SlotsUpdateService.searchUpdate` |

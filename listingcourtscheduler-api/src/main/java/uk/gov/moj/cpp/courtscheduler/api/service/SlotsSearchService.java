@@ -44,7 +44,7 @@ public class SlotsSearchService {
     @Inject
     private CourtScheduleRepository courtScheduleRepository;
 
-    // LPT-2770: count and page read one snapshot. Must be called from outside this class,
+    // CRA-469: count and page read one snapshot. Must be called from outside this class,
     // through the Spring proxy, or the annotation does not apply.
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -54,7 +54,7 @@ public class SlotsSearchService {
 
     public JsonObject search(final HearingSlotRequestParam hearingSlotRequestParam) {
 
-        // LPT-2770: isSlotBased=false asks for no slot-based sessions; the filter returns only those
+        // CRA-469: isSlotBased=false asks for no slot-based sessions; the filter returns only those
         if (hearingSlotRequestParam.minAvailableSlots() != null
                 && Boolean.FALSE.equals(hearingSlotRequestParam.isSlotBased())) {
             return Json.createObjectBuilder()
@@ -97,7 +97,7 @@ public class SlotsSearchService {
         LOGGER.info("PRF: Time taken for validation : {}", (endCourtScheduleQuery - startCourtScheduleQuery) / 1_000_000);
 
         final long startFiltering = System.nanoTime();
-        // LPT-2770: with minAvailableSlots the SQL has already applied capacity to the page and the count
+        // CRA-469: with minAvailableSlots the SQL has already applied capacity to the page and the count
         final List<CourtSchedule> capacityFiltered = hearingSlotRequestParam.minAvailableSlots() == null
                 ? overbookingFilter(courtSchedules.getValue(), hearingSlotRequestParam.showOverbookedSlots(),
                         hearingSlotRequestParam.duration())
@@ -141,7 +141,7 @@ public class SlotsSearchService {
                 MULTIDAY_COURT_SESSION, MULTIDAY_IS_SLOT_BASED, requestParam.hearingStartTime(),
                 requestParam.showOverbookedSlots(),
                 requestParam.duration(), requestParam.status(), requestParam.jurisdiction(),
-                requestParam.minAvailableSlots()); // LPT-2770: carried, so the forced is_slot_based=false finds nothing
+                requestParam.minAvailableSlots()); // CRA-469: carried, so the forced is_slot_based=false finds nothing
 
         // Discover viable rooms first, then load their full schedule rows.
         final List<CourtSchedule> candidates = courtScheduleRepository

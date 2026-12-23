@@ -909,7 +909,7 @@ Configuration comes from environment variables and an optional Kubernetes secret
 
 | Method & path | Media type | Success | Purpose |
 |---|---|---|---|
-| `GET /hearingslots` | → `vnd.courtscheduler.get.hearing.slots+json` | 200 | Search free capacity |
+| `GET /hearingslots` | → `vnd.courtscheduler.get.hearing.slots+json` | 200 | Search free capacity. Optional `minAvailableSlots` (1 or more, CRA-469): only slot-based sessions with at least that many free slots (unconfirmed holds count as taken) or that allow overbooking; `results` and `pageCount` count the filtered set; 0, negative or non-numeric gives 400 |
 | `GET /hearingslots` | → `vnd.courtscheduler.get.hearing.ids+json` | 200 | Hearing IDs for allocated slots |
 | `PUT /hearingslots` | `vnd.courtscheduler.update.hearing.slots+json` → `.response+json` | 200 | Book a hearing |
 | `DELETE /hearingslots/{hearingId}` | n/a | 202 | Release a hearing's allocations |

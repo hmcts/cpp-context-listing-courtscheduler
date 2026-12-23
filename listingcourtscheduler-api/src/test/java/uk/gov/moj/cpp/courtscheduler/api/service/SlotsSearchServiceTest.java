@@ -1776,9 +1776,9 @@ class SlotsSearchServiceTest {
                 duration, null, jurisdiction);
     }
 
-    // ---- LPT-2770: minAvailableSlots ----
+    // ---- CRA-469: minAvailableSlots ----
 
-    /** LPT-2770: a single-day request carrying minAvailableSlots. */
+    /** CRA-469: a single-day request carrying minAvailableSlots. */
     private static HearingSlotRequestParam minAvailableSlotsRequest(final String jurisdiction, final String businessType,
                                                                     final Boolean isSlotBased, final String duration,
                                                                     final Integer minAvailableSlots) {
@@ -1788,7 +1788,7 @@ class SlotsSearchServiceTest {
     }
 
     @Test
-    void minAvailableSlots_shouldKeepRowsTheSqlReturnedEvenWhenFull() { // LPT-2770 S1
+    void minAvailableSlots_shouldKeepRowsTheSqlReturnedEvenWhenFull() { // CRA-469 S1
         final CourtSchedule full = createSlotBasedCourtSchedule(false, false, 30, 30);
         final HearingSlotRequestParam param = minAvailableSlotsRequest(MAGISTRATES.name(), null, true, null, 1);
         when(courtScheduleRepository.getCourtSchedules(param)).thenReturn(Pair.of(1, List.of(full)));
@@ -1803,7 +1803,7 @@ class SlotsSearchServiceTest {
     }
 
     @Test
-    void minAvailableSlots_shouldBeCarriedIntoTheMultidayRequest() { // LPT-2770 S2
+    void minAvailableSlots_shouldBeCarriedIntoTheMultidayRequest() { // CRA-469 S2
         when(courtScheduleRepository.getMultidayHearingSlotCandidates(any(), anyInt())).thenReturn(List.of());
 
         final JsonObject result = slotsSearchService.search(minAvailableSlotsRequest(CROWN_2, null, true, VALUE_720, 5));
@@ -1813,7 +1813,7 @@ class SlotsSearchServiceTest {
     }
 
     @Test
-    void minAvailableSlots_withIsSlotBasedFalse_shouldReturnEmptyWithoutQuerying() { // LPT-2770 S3
+    void minAvailableSlots_withIsSlotBasedFalse_shouldReturnEmptyWithoutQuerying() { // CRA-469 S3
         final JsonObject result = slotsSearchService.search(
                 minAvailableSlotsRequest(MAGISTRATES.name(), APPLS_2, false, null, 5));
 
@@ -1824,7 +1824,7 @@ class SlotsSearchServiceTest {
     }
 
     @Test
-    void searchWithMinAvailableSlots_shouldBeReadOnlyRepeatableRead() throws NoSuchMethodException { // LPT-2770 S4
+    void searchWithMinAvailableSlots_shouldBeReadOnlyRepeatableRead() throws NoSuchMethodException { // CRA-469 S4
         final Transactional transactional = SlotsSearchService.class
                 .getMethod("searchWithMinAvailableSlots", HearingSlotRequestParam.class)
                 .getAnnotation(Transactional.class);

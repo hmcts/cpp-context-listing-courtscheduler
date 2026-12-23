@@ -44,9 +44,9 @@ import uk.gov.moj.cpp.courtscheduler.openapi.api.HearingslotsOpenApi;
 public class HearingSlotsApi implements HearingslotsOpenApi {
 
     private static final Logger LOG = LoggerFactory.getLogger(HearingSlotsApi.class);
-    // LPT-2770: a constant, because PMD rejects a literal in the if/else that now picks the search
+    // CRA-469: a constant, because PMD rejects a literal in the if/else that now picks the search
     private static final String GET_HEARING_IDS_ACCEPT = "application/vnd.courtscheduler.get.hearing.ids+json";
-    // LPT-2770: Spring's Integer binding reads "2 5" as 25 and "0x19" as hex, so the raw value is checked as plain decimal
+    // CRA-469: Spring's Integer binding reads "2 5" as 25 and "0x19" as hex, so the raw value is checked as plain decimal
     private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots";
     private static final Pattern DECIMAL_INTEGER = Pattern.compile("^-?[0-9]+$");
     private static final String MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER = "minAvailableSlots must be a whole number";
@@ -129,9 +129,9 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
                                                                final String availableDurationMins,
                                                                final Boolean showOverbookedSlots,
                                                                final String status,
-                                                               final Integer minAvailableSlots) { // LPT-2770
+                                                               final Integer minAvailableSlots) { // CRA-469
         final HttpServletRequest request = currentRequest();
-        checkRawMinAvailableSlots(request); // LPT-2770
+        checkRawMinAvailableSlots(request); // CRA-469
         final Map<String, Object> qp = new LinkedHashMap<>();
         qp.put("panel", panel);
         qp.put("sessionStartDate", sessionStartDate);
@@ -151,7 +151,7 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
         if (availableDurationMins != null) { qp.put("availableDurationMins", availableDurationMins); }
         if (showOverbookedSlots != null) { qp.put("showOverbookedSlots", showOverbookedSlots.toString()); }
         if (status != null) { qp.put("status", status); }
-        // LPT-2770: kept as a string in the map, like every other parameter
+        // CRA-469: kept as a string in the map, like every other parameter
         if (minAvailableSlots != null) { qp.put(MIN_AVAILABLE_SLOTS, minAvailableSlots.toString()); }
 
         final HearingSlotRequestParam param = hearingSlotRequestParamConverter.convert(toJsonObject(qp));
@@ -168,7 +168,7 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
         } else if (param.minAvailableSlots() == null) {
             result = slotsSearchService.search(param);
         } else {
-            // LPT-2770: through the proxy, so the REPEATABLE READ annotation applies
+            // CRA-469: through the proxy, so the REPEATABLE READ annotation applies
             result = slotsSearchService.searchWithMinAvailableSlots(param);
         }
         return ResponseEntity.ok(jsonObjectAsMap(result));
@@ -183,7 +183,7 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
     }
 
     /**
-     * LPT-2770: a sent, non-blank minAvailableSlots must be plain decimal digits (an optional leading
+     * CRA-469: a sent, non-blank minAvailableSlots must be plain decimal digits (an optional leading
      * '-' still reaches the validator's "1 or more" rule) and fit an int. Blank stays "not sent".
      */
     private static void checkRawMinAvailableSlots(final HttpServletRequest request) {

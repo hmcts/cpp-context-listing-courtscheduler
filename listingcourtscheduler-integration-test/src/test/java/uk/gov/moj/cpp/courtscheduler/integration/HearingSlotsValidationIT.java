@@ -34,7 +34,7 @@ class HearingSlotsValidationIT extends AbstractIT {
     private static final String HEARING_SLOTS_URL = "/hearingslots";
     private static final String GET_HEARING_SLOTS_ACCEPT = "application/vnd.courtscheduler.get.hearing.slots+json";
     private static final String MAGS_ACCEPT = "application/vnd.courtscheduler.mags.search.and.book+json";
-    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots"; // LPT-2770
+    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots"; // CRA-469
 
     /** Minimal valid query params for GET hearing slots (panel, dates, ouCode, pageSize, pageNumber). */
     private static Map<String, Object> validGetHearingSlotsParams() {
@@ -77,7 +77,7 @@ class HearingSlotsValidationIT extends AbstractIT {
         assertThat(response.getPayload(), containsString("is not present"));
     }
 
-    // LPT-2770 I7: 0 or less is rejected by the validator with a fixed message
+    // CRA-469 I7: 0 or less is rejected by the validator with a fixed message
     @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
     @ValueSource(strings = {"0", "-1"})
     void shouldReturn400WhenMinAvailableSlotsIsBelowOne(final String value) {
@@ -88,7 +88,7 @@ class HearingSlotsValidationIT extends AbstractIT {
         assertThat(new JSONObject(response.getPayload()).getString("error"), is("minAvailableSlots must be 1 or more"));
     }
 
-    // LPT-2770 I7: not a whole number in int range fails binding; Spring's message names the parameter
+    // CRA-469 I7: not a whole number in int range fails binding; Spring's message names the parameter
     @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
     @ValueSource(strings = {"abc", "2.5", "99999999999"})
     void shouldReturn400WhenMinAvailableSlotsIsNotAnInteger(final String value) {
@@ -99,7 +99,7 @@ class HearingSlotsValidationIT extends AbstractIT {
         assertThat(new JSONObject(response.getPayload()).getString("error"), containsString(MIN_AVAILABLE_SLOTS));
     }
 
-    // LPT-2770 I7: Spring's Integer binding would read "2 5" (sent URL-encoded) as 25 and "0x19" as hex 25;
+    // CRA-469 I7: Spring's Integer binding would read "2 5" (sent URL-encoded) as 25 and "0x19" as hex 25;
     // the raw value must be plain decimal
     @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
     @ValueSource(strings = {"2 5", "0x19"})

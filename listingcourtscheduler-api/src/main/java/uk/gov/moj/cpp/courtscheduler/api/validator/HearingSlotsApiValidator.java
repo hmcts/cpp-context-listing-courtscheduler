@@ -106,7 +106,7 @@ public class HearingSlotsApiValidator {
             return jurisdictionError;
         }
 
-        // LPT-2770: written as <= 0 because PMD's AvoidLiteralsInIfCondition allows only 0 and -1
+        // CRA-469: written as <= 0 because PMD's AvoidLiteralsInIfCondition allows only 0 and -1
         final Integer minAvailableSlots = hearingSlotRequestParam.minAvailableSlots();
         if (minAvailableSlots != null && minAvailableSlots <= 0) {
             return buildErrorResponse("minAvailableSlots must be 1 or more");

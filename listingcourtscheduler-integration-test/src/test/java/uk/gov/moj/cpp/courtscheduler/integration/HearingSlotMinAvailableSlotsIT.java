@@ -33,7 +33,7 @@ import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
 /**
- * LPT-2770: GET /hearingslots with the optional minAvailableSlots capacity filter, over HTTP
+ * CRA-469: GET /hearingslots with the optional minAvailableSlots capacity filter, over HTTP
  * against the dockerised app. Mirrors the repository scenarios R1 to R6, plus real holds made
  * through POST /unconfirmedBooking and the defaults for the other parameters.
  */
@@ -140,7 +140,7 @@ class HearingSlotMinAvailableSlotsIT extends AbstractIT {
         params.put(PAGE_NUMBER, "3");
         final JsonObject pageThree = search(params);
 
-        // LPT-2770: failing sessions sort first and between the qualifying ones, so paging the
+        // CRA-469: failing sessions sort first and between the qualifying ones, so paging the
         // unfiltered rows and dropping failures afterwards would give different pages
         assertThat(pageOne.getInt(RESULTS), is(3));
         assertThat(pageOne.getInt(PAGE_COUNT), is(2));
@@ -188,7 +188,7 @@ class HearingSlotMinAvailableSlotsIT extends AbstractIT {
         bookConfirmed(insertSession(MAX_SLOTS, true, false), 1);
 
         final Reply without = get(GET_HEARING_IDS_ACCEPT, params(null));
-        // LPT-2770: 30 is more than the session's 29 free slots, so a capacity filter would drop it
+        // CRA-469: 30 is more than the session's 29 free slots, so a capacity filter would drop it
         final Reply with = get(GET_HEARING_IDS_ACCEPT, params("30"));
 
         assertThat(without.status(), is(OK.getStatusCode()));
