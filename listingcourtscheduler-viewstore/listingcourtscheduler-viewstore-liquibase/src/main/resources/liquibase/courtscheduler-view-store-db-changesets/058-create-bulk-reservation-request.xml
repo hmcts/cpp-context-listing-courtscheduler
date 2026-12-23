@@ -9,7 +9,8 @@
       held slots, so a replay of the same requestId answers the same booking ids. booking_ids holds
       the ids comma-joined in grant order; it is null only inside the claiming transaction. No
       foreign key to court_schedule: a replay must still answer after the rota clean-up deletes the
-      session. Never purged.
+      session. Rows older than 30 days are deleted by the nightly purge
+      (AllocatedListingService.forgetOldBulkReservationRequests).
     -->
     <changeSet id="058-create-bulk-reservation-request" author="system"
                logicalFilePath="058-create-bulk-reservation-request.xml">

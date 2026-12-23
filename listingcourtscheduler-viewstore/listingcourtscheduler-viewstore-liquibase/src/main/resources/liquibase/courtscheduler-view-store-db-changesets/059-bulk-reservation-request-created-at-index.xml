@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.3.xsd">
+
+    <!--
+      CRA-468: the nightly purge deletes bulk_reservation_request rows by created_at
+      (BulkReservationRequestRepository.deleteRecordedBefore); this index keeps that delete off a
+      full table scan. A changeset of its own rather than an edit of 058, so a database that already
+      ran 058 keeps a valid checksum.
+    -->
+    <changeSet id="059-bulk-reservation-request-created-at-index" author="system" runInTransaction="false"
+               logicalFilePath="059-bulk-reservation-request-created-at-index.xml">
+        <sql>
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_bulk_reservation_request_created_at
+            ON bulk_reservation_request (created_at);
+        </sql>
+        <rollback>
+            <sql>DROP INDEX CONCURRENTLY IF EXISTS idx_bulk_reservation_request_created_at;</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

@@ -924,7 +924,7 @@ Configuration comes from environment variables and an optional Kubernetes secret
 |---|---|---|---|
 | `POST /provisionalBooking` | `vnd.courtscheduler.create.provisional.booking+json` → `.response+json` or `application/json` | 200 | Create a provisional booking |
 | `GET /provisionalBooking?bookingIds=` | → `vnd.courtscheduler.get.provisional.booking+json` | 200 | Fetch bookings |
-| `POST /unconfirmedBookings/bulk` | `vnd.courtscheduler.create.unconfirmed.bookings.bulk+json` → `.response+json` or `application/json` | 200 / 422 | Hold up to `numberOfSlots` slots in one session, one booking id each, idempotent on `requestId` (CRA-468). 422 `{"error":"SESSION_FULL"}`, `SESSION_NOT_AVAILABLE`, `SESSION_NOT_SUPPORTED` or `REQUEST_ID_REUSED`; nothing is held |
+| `POST /unconfirmedBookings/bulk` | `vnd.courtscheduler.create.unconfirmed.bookings.bulk+json` → `.response+json` or `application/json` | 200 / 422 | Hold up to `numberOfSlots` slots in one session, one booking id each, idempotent on `requestId` for at least 30 days (CRA-468); a replay returns the ids first granted, even if released or expired since. 422 `{"error":"SESSION_FULL"}`, `SESSION_NOT_AVAILABLE`, `SESSION_NOT_SUPPORTED` or `REQUEST_ID_REUSED`; nothing is held |
 
 **Validation**
 

@@ -447,6 +447,12 @@ paths:
         '200':
           description: >-
             bookingIds holds 1..numberOfSlots distinct UUID strings, in grant order, one held slot each.
+            A replay (same requestId and body) answers the same ids
+            in the same order and holds nothing more. It does so even when those ids have since been
+            released, confirmed or expired: it reports what the request was granted, not what is still
+            held. Use POST /unconfirmedBooking/status to check that. The requestId is remembered for at
+            least 30 days: the first daily purge after that forgets it, and a later replay is treated
+            as a new request.
             The body also carries the service's _metadata envelope (id, name, createdAt, userId); name
             is the CPP-ACTION request header and is null when it is not sent.
           content:

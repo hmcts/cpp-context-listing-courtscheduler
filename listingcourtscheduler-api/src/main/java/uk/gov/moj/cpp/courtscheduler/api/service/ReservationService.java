@@ -394,23 +394,25 @@ public class ReservationService {
     }
 
     /**
-     * CRA-468: locks every requested session row until this transaction ends, so the capacity
-     * check in {@link #toReservedSlot} and the write that follows cannot interleave with another
-     * reservation into the same session. {@link #reserveBulk} takes the same lock, so single and
+     * CRA-468: takes the hold lock of every requested session until this transaction ends, so the
+     * capacity check in {@link #toReservedSlot} and the write that follows cannot interleave with
+     * another hold on the same session. {@link #reserveBulk} takes the same lock, so single and
      * bulk holds queue behind each other instead of overbooking a session that forbids it.
      *
-     * <p>Locked in ascending id order, so two single reservations sharing sessions can never
-     * deadlock; a bulk reservation locks one session and then waits on nothing else. An unknown
-     * id locks nothing and is refused later by {@link #toReservedSlot}, as before. The days of a
-     * Crown multi-day run are not locked: that path never refuses for capacity.
+     * <p>Taken in ascending key order, each key once, so two holds sharing sessions can never
+     * deadlock; a bulk reservation takes one key and waits on no other. It is an advisory lock (see
+     * {@link CourtScheduleRepository#acquireHoldLock}), so a share or a rota update never waits on
+     * it. An unknown id is refused later by {@link #toReservedSlot}, as before. The days of a Crown
+     * multi-day run are not locked: that path never refuses for capacity.
      */
     private void lockRequestedSessions(final List<ProvisionalSlot> requestedSlots) {
         requestedSlots.stream()
                 .map(ProvisionalSlot::getCourtScheduleId)
                 .filter(Objects::nonNull)
+                .map(CourtScheduleRepository::holdLockKey)
                 .distinct()
                 .sorted()
-                .forEach(courtScheduleRepository::findByIdForUpdate);
+                .forEach(courtScheduleRepository::acquireHoldLock);
     }
 
     /**
@@ -508,10 +510,10 @@ public class ReservationService {
      * {@code @Transactional} proxy marks the transaction rollback-only, and the commit would then
      * fail with a 500. Only an unexpected failure throws, and that rolls everything back.
      *
-     * <p>Steps: claim the request id (a duplicate is a replay or a reuse); lock the session row;
-     * refuse what cannot be booked; count what is free after the lock; write every hold in one
-     * {@code saveBookedSlots} call, exactly as {@link #reserveAll} does; log RESERVED per id; store
-     * the ids on the claim. Each hold is the same row a single reserve writes (see
+     * <p>Steps: claim the request id (a duplicate is a replay or a reuse); take the session's hold
+     * lock and then read the session; refuse what cannot be booked; count what is free after the
+     * lock; write every hold in one {@code saveBookedSlots} call, exactly as {@link #reserveAll}
+     * does; log RESERVED per id; store the ids on the claim. Each hold is the same row a single reserve writes (see
      * {@link #bulkHold}), so status, re-hold, release and confirm work on it unchanged.
      */
     @Transactional
@@ -534,15 +536,16 @@ public class ReservationService {
             return outcome;
         }
 
-        final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> locked =
-                courtScheduleRepository.findByIdForUpdate(request.getCourtScheduleId());
-        final Optional<BulkReservationOutcome> refusal = bulkRefusalFor(locked, request);
+        courtScheduleRepository.acquireHoldLock(CourtScheduleRepository.holdLockKey(request.getCourtScheduleId()));
+        final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> found =
+                courtScheduleRepository.findById(request.getCourtScheduleId());
+        final Optional<BulkReservationOutcome> refusal = bulkRefusalFor(found, request);
         if (refusal.isPresent()) {
             releaseBulkClaim(requestId);
             logBulkOutcome(request, refusal.get());
             return refusal.get();
         }
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = locked.get();
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = found.get();
 
         final int wanted = request.getNumberOfSlots();
         final int granted = Boolean.TRUE.equals(session.isOverbookingAllowed())
@@ -577,19 +580,19 @@ public class ReservationService {
     }
 
     /**
-     * CRA-468: why this session cannot take the bulk request, checked after the lock and
+     * CRA-468: why this session cannot take the bulk request, checked after the hold lock and
      * before anything is counted or written. Missing or inactive: SESSION_NOT_AVAILABLE.
      * Duration-based with the AM/PM split: SESSION_NOT_SUPPORTED (its per-bucket charge is not
      * modelled). Then the session-dependent 400s: duration on a duration-based session, a CROWN
      * multi-day duration, and a start time whose UTC date is not the session's date.
      */
     private static Optional<BulkReservationOutcome> bulkRefusalFor(
-            final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> locked,
+            final Optional<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> found,
             final CourtschedulerCreateUnconfirmedBookingsBulk request) {
-        if (locked.isEmpty() || !Boolean.TRUE.equals(locked.get().isActive())) {
+        if (found.isEmpty() || !Boolean.TRUE.equals(found.get().isActive())) {
             return Optional.of(BulkReservationOutcome.refused(BulkReservationOutcome.Status.SESSION_NOT_AVAILABLE, null));
         }
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = locked.get();
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = found.get();
         final String sessionId = session.getCourtScheduleId();
         if (!session.isSlotBased()) {
             if (Boolean.TRUE.equals(session.isSupportAdSplit())) {
@@ -628,7 +631,8 @@ public class ReservationService {
 
     /**
      * CRA-468: one hold, built with exactly the fields {@link #toReservedSlot} sets (a
-     * copy, so the single path stays untouched), from the locked session and a fresh booking id.
+     * copy, so the single path stays untouched), from the session read under the hold lock and a
+     * fresh booking id.
      */
     private static AllocatedSlot bulkHold(final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session,
                                           final CourtschedulerCreateUnconfirmedBookingsBulk request) {

@@ -4,7 +4,7 @@
   "type": "object",
   "properties": {
     "requestId": {
-      "description": "Idempotency key. A UUID is recommended; any non-blank string of at most 100 characters is accepted.",
+      "description": "Idempotency key, remembered for at least 30 days (until the first daily purge after that). A replay with the same body answers the ids first granted, even if they were released or expired since. A UUID is recommended; any non-blank string of at most 100 characters is accepted.",
       "type": "string",
       "pattern": "\\S",
       "maxLength": 100

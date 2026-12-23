@@ -13,15 +13,11 @@ import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
-
-import jakarta.persistence.LockModeType;
 
 import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -160,14 +156,32 @@ public interface CourtScheduleRepository
     List<CourtSchedule> findByCourtScheduleIds(@Param("courtScheduleIds") List<String> courtScheduleIds);
 
     /**
-     * CRA-468: the session row, locked until the caller's transaction ends. Bulk reserve only.
-     * On Postgres PESSIMISTIC_WRITE is {@code SELECT ... FOR NO KEY UPDATE}. MANDATORY: without a
-     * transaction the lock would be released at once. No active filter: the caller decides.
+     * CRA-468: serialises unconfirmed holds on one session. Takes the transaction-level Postgres
+     * advisory lock (468, {@code key}) and keeps it until the caller's transaction ends. Every
+     * unconfirmed hold takes it before it counts capacity: the bulk reserve, and the single reserve
+     * and the re-hold at share through ReservationService#reserveAll. A hold that needs several
+     * sessions takes their keys in ascending order, so holds cannot deadlock each other.
+     *
+     * <p>An advisory lock, not a row lock, on purpose: confirming bookings and rota updates UPDATE
+     * court_schedule rows in no fixed order, so a row lock ({@code FOR NO KEY UPDATE}) held by a
+     * multi-session hold could deadlock with them. Nothing but a hold takes this lock, so they
+     * never wait on it.
+     *
+     * <p>MANDATORY: without a transaction the lock would be released at once. Use
+     * {@link #holdLockKey} for the key; two sessions sharing a key just queue behind each other.
+     * Returns 1 (the lock function itself returns void, which has no JDBC mapping).
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Transactional(propagation = Propagation.MANDATORY)
-    @Query("SELECT cs FROM CourtSchedule cs WHERE cs.courtScheduleId = :id")
-    Optional<CourtSchedule> findByIdForUpdate(@Param("id") String courtScheduleId);
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(468, :key)) AS held", nativeQuery = true)
+    Integer acquireHoldLock(@Param("key") int key);
+
+    /**
+     * CRA-468: the {@link #acquireHoldLock} key of a session. {@link String#hashCode} is fixed by
+     * the Java specification, so every instance of the service computes the same key.
+     */
+    static int holdLockKey(final String courtScheduleId) {
+        return courtScheduleId.hashCode();
+    }
 
     @Query("SELECT cs FROM CourtSchedule cs WHERE cs.courtRoomId = :courtRoomId " +
             "AND cs.sessionDate >= :startDate AND cs.sessionDate <= :endDate " +

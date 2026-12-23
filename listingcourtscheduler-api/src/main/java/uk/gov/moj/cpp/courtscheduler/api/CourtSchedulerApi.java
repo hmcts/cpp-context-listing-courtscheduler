@@ -554,13 +554,15 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
 
     /**
      * POST /sessions — purge allocated listings (reserved sessions) whose expiresAt has already
-     * passed.
+     * passed. CRA-468: then, once that has committed, forget bulk reservation request ids past their
+     * retention, in a transaction of their own (a failure there is logged, never answered).
      */
     @Override
     public ResponseEntity<Void> postPurgeExpiredReservedSessions(final Map<String, Object> body) {
         LOG.info("courtscheduler.purge-expired-reserved-sessions requested");
         final int purged = allocatedListingService.purgeExpiredReservedSessions();
         LOG.info("courtscheduler.purge-expired-reserved-sessions purged {} allocated listing(s)", purged);
+        allocatedListingService.forgetOldBulkReservationRequests();
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 

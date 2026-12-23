@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,6 +84,8 @@ class ReservationServiceTest {
     private static final LocalDate BULK_SESSION_DATE = LocalDate.of(2026, 12, 22);
     private static final String BULK_START = "2026-12-22T10:00:00.000Z";
     private static final String BULK_OU_CODE = "B01LY00";
+    // CRA-468: shared jurisdiction literal
+    private static final String MAGISTRATES = "MAGISTRATES";
 
     @InjectMocks
     private ReservationService reservationService;
@@ -189,8 +192,8 @@ class ReservationServiceTest {
         assertThat(slot.getSource(), is("RESERVE_UNCONFIRMED_SLOT"));
     }
 
-    // CRA-468: the capacity check and the write must not interleave with another reservation into
-    // the same session (single or bulk), so each requested session row is locked first.
+    // CRA-468: the capacity check and the write must not interleave with another hold on the same
+    // session (single or bulk), so each requested session's hold lock is taken first.
     @Test
     void reserveAllLocksTheRequestedSessionsBeforeCheckingCapacity() {
         givenSessionExists();
@@ -202,14 +205,14 @@ class ReservationServiceTest {
         reservationService.reserveAll(BOOKING_ID, List.of(slotRequest(SESSION_ID, 60)));
 
         final InOrder inOrder = inOrder(courtScheduleRepository, sessionsService);
-        inOrder.verify(courtScheduleRepository).findByIdForUpdate(SESSION_ID);
+        inOrder.verify(courtScheduleRepository).acquireHoldLock(CourtScheduleRepository.holdLockKey(SESSION_ID));
         inOrder.verify(sessionsService).validateSessionAvailabilityListMode(List.of(SESSION_ID), 60);
         inOrder.verify(courtScheduleRepository).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
     }
 
-    // CRA-468: ascending id order, each once, so two reservations sharing sessions cannot deadlock.
+    // CRA-468: ascending key order, each once, so two holds sharing sessions cannot deadlock.
     @Test
-    void reserveAllLocksEachRequestedSessionOnceInAscendingIdOrder() {
+    void reserveAllLocksEachRequestedSessionOnceInAscendingKeyOrder() {
         givenSessionsExist(CS_3, CS_1, CS_2);
         when(allocatedListingRepository.findByBookingId(BOOKING_ID)).thenReturn(List.of());
         when(courtScheduleRepository.saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean()))
@@ -219,10 +222,9 @@ class ReservationServiceTest {
                 slotRequest(CS_3, null), slotRequest(CS_1, null), slotRequest(CS_2, null), slotRequest(CS_1, null)));
 
         final InOrder inOrder = inOrder(courtScheduleRepository);
-        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_1);
-        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_2);
-        inOrder.verify(courtScheduleRepository).findByIdForUpdate(CS_3);
-        verify(courtScheduleRepository, times(3)).findByIdForUpdate(anyString());
+        Stream.of(CS_1, CS_2, CS_3).map(CourtScheduleRepository::holdLockKey).sorted()
+                .forEach(key -> inOrder.verify(courtScheduleRepository).acquireHoldLock(key));
+        verify(courtScheduleRepository, times(3)).acquireHoldLock(anyInt());
     }
 
     // The re-pick wipe used to be inherited: a reservation's hearing_id WAS the bookingId, so
@@ -928,7 +930,7 @@ class ReservationServiceTest {
 
         assertThat(outcome.status(), is(BulkReservationOutcome.Status.REPLAYED));
         assertThat(outcome.bookingIds(), contains("id-c", "id-a", "id-b"));
-        verify(courtScheduleRepository, never()).findByIdForUpdate(anyString());
+        verify(courtScheduleRepository, never()).acquireHoldLock(anyInt());
         verify(courtScheduleRepository, never()).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
         verify(bulkReservationRequestRepository, never()).releaseClaim(anyString());
     }
@@ -941,7 +943,7 @@ class ReservationServiceTest {
                 .thenReturn(Optional.of(storedBulk(ReservationService.fingerprintOf(request), null)));
 
         assertThrows(IllegalStateException.class, () -> reservationService.reserveBulk(request));
-        verify(courtScheduleRepository, never()).findByIdForUpdate(anyString());
+        verify(courtScheduleRepository, never()).acquireHoldLock(anyInt());
     }
 
     @Test
@@ -950,7 +952,7 @@ class ReservationServiceTest {
         when(bulkReservationRequestRepository.findById(BULK_REQUEST_ID)).thenReturn(Optional.empty());
 
         assertThrows(IllegalStateException.class, () -> reservationService.reserveBulk(bulkRequest(null, 3)));
-        verify(courtScheduleRepository, never()).findByIdForUpdate(anyString());
+        verify(courtScheduleRepository, never()).acquireHoldLock(anyInt());
     }
 
     @Test
@@ -963,7 +965,7 @@ class ReservationServiceTest {
         final BulkReservationOutcome outcome = reservationService.reserveBulk(request);
 
         assertThat(outcome.status(), is(BulkReservationOutcome.Status.REQUEST_ID_REUSED));
-        verify(courtScheduleRepository, never()).findByIdForUpdate(anyString());
+        verify(courtScheduleRepository, never()).acquireHoldLock(anyInt());
         verify(bulkReservationRequestRepository, never()).releaseClaim(anyString());
         verifyNothingBulkWritten();
     }
@@ -971,7 +973,7 @@ class ReservationServiceTest {
     @Test
     void bulkOnAMissingSessionIsNotAvailable() {
         when(bulkReservationRequestRepository.claim(eq(BULK_REQUEST_ID), eq(BULK_SESSION_ID), anyString())).thenReturn(1);
-        when(courtScheduleRepository.findByIdForUpdate(BULK_SESSION_ID)).thenReturn(Optional.empty());
+        when(courtScheduleRepository.findById(BULK_SESSION_ID)).thenReturn(Optional.empty());
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(null, 3));
@@ -1010,7 +1012,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSessionGrantsWhatFitsWithTheRequestedDuration() {
-        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkDurationSession("MAGISTRATES", false, false);
+        final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkDurationSession(MAGISTRATES, false, false);
         givenBulkClaimAndLock(session);
         when(sessionsService.bookableCount(session, 60)).thenReturn(6);
         givenBulkWritesSucceed();
@@ -1028,7 +1030,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSessionWithoutADurationIsInvalid() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", false, false));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, false, false));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(null, 3));
@@ -1096,7 +1098,8 @@ class ReservationServiceTest {
         verify(bulkReservationRequestRepository).recordGrant(BULK_REQUEST_ID, String.join(",", outcome.bookingIds()));
         final InOrder order = inOrder(bulkReservationRequestRepository, courtScheduleRepository, bookingLogRepository);
         order.verify(bulkReservationRequestRepository).claim(anyString(), anyString(), anyString());
-        order.verify(courtScheduleRepository).findByIdForUpdate(BULK_SESSION_ID);
+        order.verify(courtScheduleRepository).acquireHoldLock(CourtScheduleRepository.holdLockKey(BULK_SESSION_ID));
+        order.verify(courtScheduleRepository).findById(BULK_SESSION_ID);
         order.verify(courtScheduleRepository).saveBookedSlots(anyList(), anyBoolean(), anyBoolean(), anyBoolean());
         order.verify(bookingLogRepository).record(eq(BookingState.RESERVED), anyCollection());
         order.verify(bulkReservationRequestRepository).recordGrant(anyString(), anyString());
@@ -1149,7 +1152,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnADurationBasedSplitSessionIsNotSupported() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", true, false));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, true, false));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(60, 3));
@@ -1162,7 +1165,7 @@ class ReservationServiceTest {
 
     @Test
     void bulkOnAnOverbookableDurationBasedSplitSessionIsNotSupportedEither() {
-        givenBulkClaimAndLock(bulkDurationSession("MAGISTRATES", true, true));
+        givenBulkClaimAndLock(bulkDurationSession(MAGISTRATES, true, true));
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(1);
 
         final BulkReservationOutcome outcome = reservationService.reserveBulk(bulkRequest(60, 3));
@@ -1198,7 +1201,7 @@ class ReservationServiceTest {
     @Test
     void bulkRefusalFailsInsteadWhenTheClaimCannotBeReleased() {
         when(bulkReservationRequestRepository.claim(eq(BULK_REQUEST_ID), eq(BULK_SESSION_ID), anyString())).thenReturn(1);
-        when(courtScheduleRepository.findByIdForUpdate(BULK_SESSION_ID)).thenReturn(Optional.empty());
+        when(courtScheduleRepository.findById(BULK_SESSION_ID)).thenReturn(Optional.empty());
         when(bulkReservationRequestRepository.releaseClaim(BULK_REQUEST_ID)).thenReturn(0);
 
         assertThrows(IllegalStateException.class, () -> reservationService.reserveBulk(bulkRequest(null, 3)));
@@ -1218,7 +1221,7 @@ class ReservationServiceTest {
 
     private void givenBulkClaimAndLock(final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session) {
         when(bulkReservationRequestRepository.claim(eq(BULK_REQUEST_ID), eq(BULK_SESSION_ID), anyString())).thenReturn(1);
-        when(courtScheduleRepository.findByIdForUpdate(BULK_SESSION_ID)).thenReturn(Optional.of(session));
+        when(courtScheduleRepository.findById(BULK_SESSION_ID)).thenReturn(Optional.of(session));
     }
 
     private void givenBulkWritesSucceed() {
@@ -1280,7 +1283,7 @@ class ReservationServiceTest {
         final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session = bulkSession(overbookable, adSplit);
         session.setSlotBased(true);
         session.setMaxSlots(60);
-        session.setJurisdiction("MAGISTRATES");
+        session.setJurisdiction(MAGISTRATES);
         return session;
     }
 
