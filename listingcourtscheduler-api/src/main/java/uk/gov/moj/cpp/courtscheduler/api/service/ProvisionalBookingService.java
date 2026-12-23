@@ -92,7 +92,7 @@ public class ProvisionalBookingService {
     }
 
     /**
-     * LPT-2770 Part A: POST /unconfirmedBookings/bulk. No annotation of its own: the class-level
+     * CRA-468: POST /unconfirmedBookings/bulk. No annotation of its own: the class-level
      * {@code @Transactional} makes this the outermost boundary, so the holds, the booking log and
      * the request record commit together when it returns, and roll back together on any exception.
      */

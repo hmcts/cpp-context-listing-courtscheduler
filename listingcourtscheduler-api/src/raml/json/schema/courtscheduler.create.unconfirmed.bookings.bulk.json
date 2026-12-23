@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-04/schema#",
-  "description": "LPT-2770 Part A: POST /unconfirmedBookings/bulk request. Holds up to numberOfSlots slots in one session, one booking id per slot. Idempotent on requestId.",
+  "description": "CRA-468: POST /unconfirmedBookings/bulk request. Holds up to numberOfSlots slots in one session, one booking id per slot. Idempotent on requestId.",
   "type": "object",
   "properties": {
     "requestId": {

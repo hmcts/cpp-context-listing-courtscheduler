@@ -77,7 +77,7 @@ class ReservationServiceTest {
 
     private static final String SESSION_ID = CS_1;
     private static final String BOOKING_ID = BK_1;
-    // LPT-2770 Part A: reserveBulk fixtures
+    // CRA-468: reserveBulk fixtures
     private static final String BULK_REQUEST_ID = "bulk-request-1";
     private static final String BULK_SESSION_ID = "bulk-cs-1";
     private static final LocalDate BULK_SESSION_DATE = LocalDate.of(2026, 12, 22);
@@ -99,7 +99,7 @@ class ReservationServiceTest {
     @Mock
     private BookingLogRepository bookingLogRepository;
 
-    // LPT-2770 Part A
+    // CRA-468
     @Mock
     private BulkReservationRequestRepository bulkReservationRequestRepository;
 
@@ -856,7 +856,7 @@ class ReservationServiceTest {
     }
 
     // -----------------------------------------------------------------------
-    // LPT-2770 Part A: reserveBulk (POST /unconfirmedBookings/bulk)
+    // CRA-468: reserveBulk (POST /unconfirmedBookings/bulk)
     // -----------------------------------------------------------------------
 
     @Test

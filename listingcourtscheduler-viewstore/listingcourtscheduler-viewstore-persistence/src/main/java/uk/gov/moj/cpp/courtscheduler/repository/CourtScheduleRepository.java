@@ -160,7 +160,7 @@ public interface CourtScheduleRepository
     List<CourtSchedule> findByCourtScheduleIds(@Param("courtScheduleIds") List<String> courtScheduleIds);
 
     /**
-     * LPT-2770 Part A: the session row, locked until the caller's transaction ends. Bulk reserve only.
+     * CRA-468: the session row, locked until the caller's transaction ends. Bulk reserve only.
      * On Postgres PESSIMISTIC_WRITE is {@code SELECT ... FOR NO KEY UPDATE}. MANDATORY: without a
      * transaction the lock would be released at once. No active filter: the caller decides.
      */

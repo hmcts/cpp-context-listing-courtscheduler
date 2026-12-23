@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-04/schema#",
-  "description": "LPT-2770 Part A: POST /unconfirmedBookings/bulk 200 body (the service also adds its _metadata envelope).",
+  "description": "CRA-468: POST /unconfirmedBookings/bulk 200 body (the service also adds its _metadata envelope).",
   "type": "object",
   "properties": {
     "bookingIds": {

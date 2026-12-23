@@ -149,9 +149,9 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     private static final String MOVE_TO_PAST_DATE_SOURCE = "MOVE_TO_PAST_DATE";
     // main: a multi-day move books a full court day per sitting day
     private static final int MULTI_DAY_DURATION_MINUTES = 360;
-    // LPT-2770 Part A: numberOfSlots range of POST /unconfirmedBookings/bulk (also "maximum" in both schemas).
+    // CRA-468: numberOfSlots range of POST /unconfirmedBookings/bulk (also "maximum" in both schemas).
     private static final int MAX_SLOTS_PER_BULK_REQUEST = 100;
-    // LPT-2770 Part A: longest requestId / courtScheduleId accepted (the VARCHAR(100) columns).
+    // CRA-468: longest requestId / courtScheduleId accepted (the VARCHAR(100) columns).
     private static final int MAX_BULK_ID_LENGTH = 100;
     private static final int UNPROCESSABLE_ENTITY = 422;
 
@@ -1008,7 +1008,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     }
 
     /**
-     * LPT-2770 Part A: POST /unconfirmedBookings/bulk - holds up to numberOfSlots slots in one
+     * CRA-468: POST /unconfirmedBookings/bulk - holds up to numberOfSlots slots in one
      * session, one booking id per slot, in one transaction. Refusals come back from the service as
      * values and are turned into 4xx here, after the transaction has committed or rolled back.
      *
@@ -1046,7 +1046,7 @@ public class CourtSchedulerApi implements CourtscheduleOpenApi,
     }
 
     /**
-     * LPT-2770 Part A: the request rules the controller owns, repeated from the schema because the
+     * CRA-468: the request rules the controller owns, repeated from the schema because the
      * schema filter passes a request through when it cannot load the schema or the body is empty.
      * Null when valid. Integer types are checked earlier by {@link BulkBookingRequestBodyAdvice}.
      */

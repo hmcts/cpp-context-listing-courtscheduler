@@ -10,7 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * LPT-2770 Part A: one row of {@code bulk_reservation_request}, the idempotency record of a
+ * CRA-468: one row of {@code bulk_reservation_request}, the idempotency record of a
  * POST /unconfirmedBookings/bulk call that held slots. Written only through the native queries of
  * {@code BulkReservationRequestRepository} (claim, record the grant, release the claim); read with
  * {@code findById}.
@@ -73,7 +73,7 @@ public class BulkReservationRequest {
         return createdAt;
     }
 
-    /** LPT-2770 Part A: the granted booking ids in grant order; empty while the grant is not recorded. */
+    /** CRA-468: the granted booking ids in grant order; empty while the grant is not recorded. */
     public List<String> bookingIdList() {
         if (bookingIds == null || bookingIds.isEmpty()) {
             return List.of();

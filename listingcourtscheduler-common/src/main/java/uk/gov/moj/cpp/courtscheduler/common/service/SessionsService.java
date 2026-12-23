@@ -1197,7 +1197,7 @@ public class SessionsService {
     }
 
     /**
-     * LPT-2770 Part A: how many more holds of {@code durationMinutes} fit on this one session,
+     * CRA-468: how many more holds of {@code durationMinutes} fit on this one session,
      * counted the same way validateListModeSlotBased and validateListModeDurationBased count for a
      * single hold. Overbooking is the caller's decision. {@code durationMinutes} is ignored for
      * slot-based sessions; for duration-based ones the caller has already checked it is 1 or more,
@@ -1215,7 +1215,7 @@ public class SessionsService {
         if (TRUE.equals(session.isSupportAdSplit())) {
             throw new IllegalStateException("AM/PM split session " + session.getCourtScheduleId() + " reached bookableCount");
         }
-        // LPT-2770 Part A: the same free-minutes count as evaluateAvailability's non-split branch, but
+        // CRA-468: the same free-minutes count as evaluateAvailability's non-split branch, but
         // summed and subtracted in long, so a total past Integer.MAX_VALUE can never wrap into
         // spurious free capacity.
         final long maxDuration = session.getMaxDuration() != null ? session.getMaxDuration() : 0;
@@ -1227,7 +1227,7 @@ public class SessionsService {
         return clampToInt(Math.max(0L, maxDuration - booked) / durationMinutes);
     }
 
-    /** LPT-2770 Part A: a count clamped to [0, Integer.MAX_VALUE]. */
+    /** CRA-468: a count clamped to [0, Integer.MAX_VALUE]. */
     private static int clampToInt(final long count) {
         return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, count));
     }

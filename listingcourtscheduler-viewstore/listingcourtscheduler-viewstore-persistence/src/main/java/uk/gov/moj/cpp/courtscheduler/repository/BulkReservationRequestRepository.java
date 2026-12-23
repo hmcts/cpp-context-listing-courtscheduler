@@ -9,7 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
- * LPT-2770 Part A: the idempotency record of POST /unconfirmedBookings/bulk. Every write is a
+ * CRA-468: the idempotency record of POST /unconfirmedBookings/bulk. Every write is a
  * native statement joined to the caller's transaction, so the record commits or rolls back with
  * the holds it describes.
  *

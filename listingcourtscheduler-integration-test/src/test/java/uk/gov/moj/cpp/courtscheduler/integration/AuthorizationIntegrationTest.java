@@ -18,7 +18,7 @@ import org.springframework.http.ResponseEntity;
  */
 class AuthorizationIntegrationTest extends IntegrationTestBase {
 
-    // LPT-2770 Part A
+    // CRA-468
     private static final String BULK_PATH = "/unconfirmedBookings/bulk";
     private static final String BULK_MT = "application/vnd.courtscheduler.create.unconfirmed.bookings.bulk+json";
 
@@ -96,7 +96,7 @@ class AuthorizationIntegrationTest extends IntegrationTestBase {
     }
 
     // ---------------------------------------------------------------------
-    // LPT-2770 Part A: POST /unconfirmedBookings/bulk is for system users only
+    // CRA-468: POST /unconfirmedBookings/bulk is for system users only
     // ---------------------------------------------------------------------
 
     // I11

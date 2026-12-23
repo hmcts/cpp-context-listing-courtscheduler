@@ -4383,7 +4383,7 @@ class SessionsServiceTest {
     }
 
     // -----------------------------------------------------------------------
-    // LPT-2770 Part A: bookableCount, the bulk reservation's capacity count
+    // CRA-468: bookableCount, the bulk reservation's capacity count
     // -----------------------------------------------------------------------
 
     @Test
@@ -4433,7 +4433,7 @@ class SessionsServiceTest {
         verify(allocatedListingService, never()).getAllocatedListingEachBookedByCourtScheduleId(anyString());
     }
 
-    // LPT-2770 Part A: in int these two sum to -2, so 360 - (-2) = 362 free minutes, i.e. 6 spurious slots
+    // CRA-468: in int these two sum to -2, so 360 - (-2) = 362 free minutes, i.e. 6 spurious slots
     @Test
     void bookableCountIsZeroWhenTheHeldMinutesSumPastIntegerMaxValue() {
         final String courtScheduleId = randomUUID().toString();

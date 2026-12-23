@@ -40,7 +40,7 @@ import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
 /**
- * LPT-2770 Part A: {@code POST /unconfirmedBookings/bulk} against the running app and its
+ * CRA-468: {@code POST /unconfirmedBookings/bulk} against the running app and its
  * database. Every test uses a fresh session and random request ids: cleanDb does not truncate
  * bulk_reservation_request. Capacity is counted from allocated_listings, as the app counts it.
  */
@@ -131,7 +131,7 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
         assertThat(granted(sameInstant), is(ids));
     }
 
-    // LPT-2770 Part A: a first call (not a replay) with other ISO-8601 forms of a start time on the session's date
+    // CRA-468: a first call (not a replay) with other ISO-8601 forms of a start time on the session's date
     @Test
     void nonCanonicalStartTimesOnTheSessionsDateAreGrantedAsOrdinaryHolds() throws SQLException {
         final CourtSchedule session = slotSession(10, false);

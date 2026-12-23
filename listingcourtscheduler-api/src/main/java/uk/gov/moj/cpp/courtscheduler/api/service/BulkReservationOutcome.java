@@ -3,7 +3,7 @@ package uk.gov.moj.cpp.courtscheduler.api.service;
 import java.util.List;
 
 /**
- * LPT-2770 Part A: what {@link ReservationService#reserveBulk} decided. Refusals are values, so
+ * CRA-468: what {@link ReservationService#reserveBulk} decided. Refusals are values, so
  * that nothing is thrown inside the transaction: an exception crossing a joined
  * {@code @Transactional} proxy marks the transaction rollback-only and the commit then fails.
  *
@@ -13,7 +13,7 @@ import java.util.List;
  */
 public record BulkReservationOutcome(Status status, List<String> bookingIds, String detail) {
 
-    /** LPT-2770 Part A: the possible decisions. */
+    /** CRA-468: the possible decisions. */
     public enum Status {
         GRANTED, REPLAYED, SESSION_FULL, SESSION_NOT_AVAILABLE, SESSION_NOT_SUPPORTED, REQUEST_ID_REUSED, INVALID
     }

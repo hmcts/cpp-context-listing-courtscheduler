@@ -45,7 +45,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * LPT-2770 Part A: {@code POST /unconfirmedBookings/bulk} on the wire. Driven through MockMvc with
+ * CRA-468: {@code POST /unconfirmedBookings/bulk} on the wire. Driven through MockMvc with
  * the real {@link RequestSchemaValidationFilter}, {@link GlobalExceptionHandler},
  * {@link BulkBookingRequestBodyAdvice} and {@link EnvelopeResponseBodyAdvice}, so the tests see what
  * the running app sends. The nested class drops the filter to prove the request-body advice and
@@ -279,7 +279,7 @@ class CreateUnconfirmedBookingsBulkApiTest {
             assertNulRefused(bareMvc);
         }
 
-        // LPT-2770 Part A: binding would turn these into strings ("123", "true"); the advice refuses them
+        // CRA-468: binding would turn these into strings ("123", "true"); the advice refuses them
         @Test
         void nonStringIdsAndStartTime_areRefusedByTheRequestBodyAdvice() throws Exception {
             assertRefusedWith(bareMvc, body("\"requestId\":123," + COURT_SCHEDULE_ID_FIELD + START_FIELD + NUMBER_OF_SLOTS_1),

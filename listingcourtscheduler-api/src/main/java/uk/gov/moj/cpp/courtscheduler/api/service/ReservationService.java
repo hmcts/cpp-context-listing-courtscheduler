@@ -96,9 +96,9 @@ public class ReservationService {
     private static final String ERROR_MESSAGE = "errorMessage";
     private static final String JURISDICTION_CROWN = "CROWN";
     private static final int MINUTES_IN_DAY = 360;
-    // LPT-2770 Part A: a bulk request's claim row is touched exactly once by the grant or the release.
+    // CRA-468: a bulk request's claim row is touched exactly once by the grant or the release.
     private static final int ONE_ROW = 1;
-    // LPT-2770 Part A: prefix of the bulk path's failure messages.
+    // CRA-468: prefix of the bulk path's failure messages.
     private static final String BULK_REQUEST = "Bulk request ";
 
     @Inject
@@ -113,7 +113,7 @@ public class ReservationService {
     @Inject
     private BookingLogRepository bookingLogRepository;
 
-    // LPT-2770 Part A: the idempotency record of POST /unconfirmedBookings/bulk.
+    // CRA-468: the idempotency record of POST /unconfirmedBookings/bulk.
     @Inject
     private BulkReservationRequestRepository bulkReservationRequestRepository;
 
@@ -499,7 +499,7 @@ public class ReservationService {
     }
 
     /**
-     * LPT-2770 Part A: holds up to {@code numberOfSlots} slots on one session for
+     * CRA-468: holds up to {@code numberOfSlots} slots on one session for
      * POST /unconfirmedBookings/bulk, one fresh booking id per slot, and records the request so a
      * replay answers the same ids.
      *
@@ -577,7 +577,7 @@ public class ReservationService {
     }
 
     /**
-     * LPT-2770 Part A: why this session cannot take the bulk request, checked after the lock and
+     * CRA-468: why this session cannot take the bulk request, checked after the lock and
      * before anything is counted or written. Missing or inactive: SESSION_NOT_AVAILABLE.
      * Duration-based with the AM/PM split: SESSION_NOT_SUPPORTED (its per-bucket charge is not
      * modelled). Then the session-dependent 400s: duration on a duration-based session, a CROWN
@@ -618,7 +618,7 @@ public class ReservationService {
         return BulkReservationOutcome.refused(BulkReservationOutcome.Status.INVALID, detail);
     }
 
-    /** LPT-2770 Part A: exactly one row, or the whole transaction fails; a refusal never leaves a claim behind. */
+    /** CRA-468: exactly one row, or the whole transaction fails; a refusal never leaves a claim behind. */
     private void releaseBulkClaim(final String requestId) {
         final int deleted = bulkReservationRequestRepository.releaseClaim(requestId);
         if (deleted != ONE_ROW) {
@@ -627,7 +627,7 @@ public class ReservationService {
     }
 
     /**
-     * LPT-2770 Part A: one hold, built with exactly the fields {@link #toReservedSlot} sets (a
+     * CRA-468: one hold, built with exactly the fields {@link #toReservedSlot} sets (a
      * copy, so the single path stays untouched), from the locked session and a fresh booking id.
      */
     private static AllocatedSlot bulkHold(final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session,
@@ -647,7 +647,7 @@ public class ReservationService {
     }
 
     /**
-     * LPT-2770 Part A: what "the same body" means for a replay. The start time is compared as an
+     * CRA-468: what "the same body" means for a replay. The start time is compared as an
      * instant, so {@code ...T10:00:00.000Z} and {@code ...T10:00Z} match; an absent duration is
      * "null", so it never equals 0.
      */
@@ -661,7 +661,7 @@ public class ReservationService {
 
     private static void logBulkOutcome(final CourtschedulerCreateUnconfirmedBookingsBulk request,
                                        final BulkReservationOutcome outcome) {
-        LOGGER.info("LPT-2770 bulk reservation requestId={} courtScheduleId={} requested={} granted={} outcome={}",
+        LOGGER.info("bulk reservation requestId={} courtScheduleId={} requested={} granted={} outcome={}",
                 Encode.forJava(request.getRequestId()), Encode.forJava(request.getCourtScheduleId()),
                 request.getNumberOfSlots(), outcome.bookingIds().size(), outcome.status());
     }

@@ -697,7 +697,7 @@ class ProvisionalBookingServiceTest {
         return provisionalBooking;
     }
 
-    // LPT-2770 Part A
+    // CRA-468
     @Test
     void bulkBookingDelegatesToTheReservationServiceAndReturnsItsOutcomeUnchanged() {
         final CourtschedulerCreateUnconfirmedBookingsBulk request = new CourtschedulerCreateUnconfirmedBookingsBulk()

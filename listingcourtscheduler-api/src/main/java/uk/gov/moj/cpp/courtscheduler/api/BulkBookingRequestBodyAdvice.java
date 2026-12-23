@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter;
 
 /**
- * LPT-2770 Part A: refuses a POST /unconfirmedBookings/bulk body whose {@code numberOfSlots}, or
+ * CRA-468: refuses a POST /unconfirmedBookings/bulk body whose {@code numberOfSlots}, or
  * non-null {@code duration}, is not a JSON integer, before it is bound. Binding alone would read
  * {@code 1.5} into the generated {@code Integer} field as 1, and the controller could not tell;
  * the schema filter catches it too, but passes a request through when it cannot load the schema.
@@ -92,7 +92,7 @@ public class BulkBookingRequestBodyAdvice extends RequestBodyAdviceAdapter {
     }
 
     /**
-     * LPT-2770 Part A: binding would coerce a number or boolean into the generated String field
+     * CRA-468: binding would coerce a number or boolean into the generated String field
      * (e.g. requestId 123 becomes "123"), so a non-string value is refused here, as the schema does.
      */
     private static void refuseUnlessText(final JsonNode value, final String field) {

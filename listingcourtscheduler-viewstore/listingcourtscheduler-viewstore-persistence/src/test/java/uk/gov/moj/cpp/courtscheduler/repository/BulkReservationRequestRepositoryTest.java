@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * LPT-2770 Part A: the idempotency record of POST /unconfirmedBookings/bulk, and the session lock,
+ * CRA-468: the idempotency record of POST /unconfirmedBookings/bulk, and the session lock,
  * against a real Postgres running the production changelog (so changeset 058 must parse).
  *
  * <p>The top-level tests run in the test-managed transaction. The nested class runs without one,
@@ -205,7 +205,7 @@ class BulkReservationRequestRepositoryTest extends AbstractRepositoryTest {
             assertEquals(List.of("b-1"), repository.findById(requestId).orElseThrow().bookingIdList());
         }
 
-        // LPT-2770 Part A: the session lock really blocks a second bulk call until the first commits
+        // CRA-468: the session lock really blocks a second bulk call until the first commits
         @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
         void aSecondLockOnTheSameSessionWaitsUntilTheFirstTransactionEnds() throws Exception {

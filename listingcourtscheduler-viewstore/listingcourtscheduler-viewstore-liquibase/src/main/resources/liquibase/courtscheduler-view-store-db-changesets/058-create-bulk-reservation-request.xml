@@ -5,7 +5,7 @@
          http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.3.xsd">
 
     <!--
-      LPT-2770 Part A: one row per bulk reservation request (POST /unconfirmedBookings/bulk) that
+      CRA-468: one row per bulk reservation request (POST /unconfirmedBookings/bulk) that
       held slots, so a replay of the same requestId answers the same booking ids. booking_ids holds
       the ids comma-joined in grant order; it is null only inside the claiming transaction. No
       foreign key to court_schedule: a replay must still answer after the rota clean-up deletes the
