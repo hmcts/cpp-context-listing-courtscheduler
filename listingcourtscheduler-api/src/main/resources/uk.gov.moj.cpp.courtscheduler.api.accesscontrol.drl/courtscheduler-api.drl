@@ -251,6 +251,16 @@ rule "API - Action - courtscheduler.create.unconfirmed.booking"
     $outcome.setSuccess(true);
 end
 
+// CRA-468: bulk form of courtscheduler.create.unconfirmed.booking; same callers, same groups.
+rule "API - Action - courtscheduler.create.unconfirmed.bookings.bulk"
+  when
+    $outcome: Outcome();
+    $action: Action(name == "courtscheduler.create.unconfirmed.bookings.bulk");
+        eval(userAndGroupProvider.isMemberOfAnyOfTheSuppliedGroups($action, SecurityGroupConstants.systemUserRoles()));
+  then
+    $outcome.setSuccess(true);
+end
+
 rule "API - Action - courtscheduler.get.unconfirmed.booking"
   when
     $outcome: Outcome();

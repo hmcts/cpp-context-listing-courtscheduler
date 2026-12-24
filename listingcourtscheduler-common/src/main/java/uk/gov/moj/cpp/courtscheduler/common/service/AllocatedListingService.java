@@ -11,8 +11,11 @@ import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
 import uk.gov.moj.cpp.courtscheduler.domain.IdResponse;
 import uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant;
 import uk.gov.moj.cpp.courtscheduler.repository.AllocatedListingRepository;
+import uk.gov.moj.cpp.courtscheduler.repository.BulkReservationRequestRepository;
 import uk.gov.moj.cpp.courtscheduler.repository.CourtScheduleRepository;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.HashMap;
@@ -20,6 +23,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
@@ -33,6 +39,11 @@ import org.apache.commons.lang3.tuple.Pair;
 @Service
 public class AllocatedListingService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(AllocatedListingService.class);
+
+    // CRA-468: how long a POST /unconfirmedBookings/bulk request id is remembered for replays.
+    /* package */ static final Duration BULK_REQUEST_RETENTION = Duration.ofDays(30);
+
     @Inject
     private AllocatedListingRepository allocatedListingRepository;
 
@@ -41,6 +52,10 @@ public class AllocatedListingService {
 
     @Inject
     private ObjectToJsonObjectConverter objectToJsonObjectConverter;
+
+    // CRA-468: bulk request ids past their retention are forgotten by the nightly purge.
+    @Inject
+    private BulkReservationRequestRepository bulkReservationRequestRepository;
 
     @Transactional
     public Map<String, Integer> getAllocatedListingsByCourtScheduleId(final List<String> courtScheduleIdList) {
@@ -63,6 +78,27 @@ public class AllocatedListingService {
     @Transactional
     public int purgeExpiredReservedSessions() {
         return courtScheduleRepository.releaseExpiredReservations(LocalDate.now(ZoneOffset.UTC));
+    }
+
+    /**
+     * CRA-468: forgets POST /unconfirmedBookings/bulk request ids recorded more than
+     * {@link #BULK_REQUEST_RETENTION} ago, so that table does not grow without bound. The purge
+     * endpoint calls it after {@link #purgeExpiredReservedSessions} has committed.
+     *
+     * <p>Deliberately not {@code @Transactional}: the repository's delete runs in a transaction of
+     * its own, so a failure of it rolls back nothing else and surfaces here, where it is only
+     * logged. The release of expired holds is what the purge is for; the next daily run retries
+     * the delete. Returns the requests forgotten, or 0 when the delete failed.
+     */
+    public int forgetOldBulkReservationRequests() {
+        try {
+            final int forgotten = bulkReservationRequestRepository.deleteRecordedBefore(Instant.now().minus(BULK_REQUEST_RETENTION));
+            LOGGER.info("forgot {} bulk reservation request(s) older than {}", forgotten, BULK_REQUEST_RETENTION);
+            return forgotten;
+        } catch (final DataAccessException failure) {
+            LOGGER.warn("could not forget old bulk reservation requests; the next daily run retries", failure);
+            return 0;
+        }
     }
 
 

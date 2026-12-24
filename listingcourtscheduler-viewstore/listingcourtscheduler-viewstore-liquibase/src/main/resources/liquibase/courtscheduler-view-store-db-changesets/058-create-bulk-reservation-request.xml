@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.3.xsd">
+
+    <!--
+      CRA-468: one row per bulk reservation request (POST /unconfirmedBookings/bulk) that
+      held slots, so a replay of the same requestId answers the same booking ids. booking_ids holds
+      the ids comma-joined in grant order; it is null only inside the claiming transaction. No
+      foreign key to court_schedule: a replay must still answer after the rota clean-up deletes the
+      session. Rows older than 30 days are deleted by the nightly purge
+      (AllocatedListingService.forgetOldBulkReservationRequests).
+    -->
+    <changeSet id="058-create-bulk-reservation-request" author="system"
+               logicalFilePath="058-create-bulk-reservation-request.xml">
+        <createTable tableName="bulk_reservation_request">
+            <column name="request_id" type="VARCHAR(100)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="court_schedule_id" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="request_fingerprint" type="VARCHAR(400)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="booking_ids" type="TEXT"/>
+            <column name="created_at" type="timestamp with timezone" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <rollback>
+            <dropTable tableName="bulk_reservation_request"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

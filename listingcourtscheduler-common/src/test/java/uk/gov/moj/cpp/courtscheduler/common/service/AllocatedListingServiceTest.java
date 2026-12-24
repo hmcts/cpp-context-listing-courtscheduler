@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import uk.gov.moj.cpp.courtscheduler.common.converter.ObjectToJsonObjectConverter;
@@ -18,8 +19,10 @@ import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
 import uk.gov.moj.cpp.courtscheduler.domain.IdResponse;
 import uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant;
 import uk.gov.moj.cpp.courtscheduler.repository.AllocatedListingRepository;
+import uk.gov.moj.cpp.courtscheduler.repository.BulkReservationRequestRepository;
 import uk.gov.moj.cpp.courtscheduler.repository.CourtScheduleRepository;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.LinkedHashSet;
@@ -49,6 +52,9 @@ class AllocatedListingServiceTest {
 
     @Mock
     private CourtScheduleRepository courtScheduleRepository;
+
+    @Mock
+    private BulkReservationRequestRepository bulkReservationRequestRepository;
 
     @Spy
     private ObjectToJsonObjectConverter objectToJsonObjectConverter = new uk.gov.moj.cpp.courtscheduler.common.converter.ObjectToJsonObjectConverter(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
@@ -94,6 +100,40 @@ class AllocatedListingServiceTest {
         verify(courtScheduleRepository, atLeastOnce()).releaseExpiredReservations(cutoffCaptor.capture());
         assertEquals(LocalDate.now(ZoneOffset.UTC), cutoffCaptor.getValue());
         assertThat(actual, is(numberOfReleased));
+    }
+
+    // CRA-468: the purge of holds no longer touches the bulk request table; that is its own step
+    @Test
+    void shouldNotForgetBulkReservationRequestsInsideThePurgeOfHolds() {
+        when(courtScheduleRepository.releaseExpiredReservations(any(LocalDate.class))).thenReturn(2);
+
+        assertThat(allocatedListingService.purgeExpiredReservedSessions(), is(2));
+        verifyNoInteractions(bulkReservationRequestRepository);
+    }
+
+    // CRA-468: bulk request ids past their retention are forgotten
+    @Test
+    void shouldForgetBulkReservationRequestsOlderThanTheRetention() {
+        when(bulkReservationRequestRepository.deleteRecordedBefore(any(Instant.class))).thenReturn(7);
+
+        final Instant before = Instant.now().minus(AllocatedListingService.BULK_REQUEST_RETENTION);
+        final int forgotten = allocatedListingService.forgetOldBulkReservationRequests();
+        final Instant after = Instant.now().minus(AllocatedListingService.BULK_REQUEST_RETENTION);
+
+        final org.mockito.ArgumentCaptor<Instant> cutoff = org.mockito.ArgumentCaptor.forClass(Instant.class);
+        verify(bulkReservationRequestRepository).deleteRecordedBefore(cutoff.capture());
+        assertTrue(!cutoff.getValue().isBefore(before) && !cutoff.getValue().isAfter(after),
+                "cutoff must be now minus the retention, was " + cutoff.getValue());
+        assertThat(forgotten, is(7));
+    }
+
+    // CRA-468: a failure to forget old bulk requests is logged and answered as 0, never thrown
+    @Test
+    void shouldAnswerZeroWhenForgettingBulkRequestsFails() {
+        when(bulkReservationRequestRepository.deleteRecordedBefore(any(Instant.class)))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("statement timeout"));
+
+        assertThat(allocatedListingService.forgetOldBulkReservationRequests(), is(0));
     }
 
     private List<AllocatedListingTotalBooked> getAllocatedListingTotalBooked(final List<String> courtScheduleIds) {

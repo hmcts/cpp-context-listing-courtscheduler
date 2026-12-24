@@ -429,6 +429,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourtschedulerGetProvisionalBooking'
 
+  # CRA-468: hold up to numberOfSlots slots in one session, one booking id per slot, in
+  # one transaction; fewer when the session fills up. Idempotent on requestId. 422 error values:
+  # SESSION_FULL, SESSION_NOT_AVAILABLE, SESSION_NOT_SUPPORTED, REQUEST_ID_REUSED. The body is validated against
+  # src/raml/json/schema/courtscheduler.create.unconfirmed.bookings.bulk.json by RequestSchemaValidationFilter.
+  /unconfirmedBookings/bulk:
+    post:
+      tags: [unconfirmed-booking]
+      operationId: postCreateUnconfirmedBookingsBulk
+      requestBody:
+        required: true
+        content:
+          application/vnd.courtscheduler.create.unconfirmed.bookings.bulk+json:
+            schema:
+              $ref: '#/components/schemas/CourtschedulerCreateUnconfirmedBookingsBulk'
+      responses:
+        '200':
+          description: >-
+            bookingIds holds 1..numberOfSlots distinct UUID strings, in grant order, one held slot each.
+            A replay (same requestId and body) answers the same ids
+            in the same order and holds nothing more. It does so even when those ids have since been
+            released, confirmed or expired: it reports what the request was granted, not what is still
+            held. Use POST /unconfirmedBooking/status to check that. The requestId is remembered for at
+            least 30 days: the first daily purge after that forgets it, and a later replay is treated
+            as a new request.
+            The body also carries the service's _metadata envelope (id, name, createdAt, userId); name
+            is the CPP-ACTION request header and is null when it is not sent.
+          content:
+            application/vnd.courtscheduler.create.unconfirmed.bookings.bulk.response+json:
+              schema:
+                $ref: '#/components/schemas/CourtschedulerCreateUnconfirmedBookingsBulkResponse'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtschedulerCreateUnconfirmedBookingsBulkResponse'
+        # CRA-468. No content declared: a declared media type would join the mapping's "produces".
+        # Body is {"error": "..."}.
+        '400':
+          description: >-
+            Invalid request. Nothing held. Body is {"error": "<free text>"}; do not parse the text.
+        '422':
+          description: >-
+            Refused. Nothing held. Body is {"error": "<CODE>"}, where CODE is exactly one of
+            SESSION_FULL, SESSION_NOT_AVAILABLE, SESSION_NOT_SUPPORTED, REQUEST_ID_REUSED.
+        '500':
+          description: >-
+            Unexpected failure; the whole transaction rolled back and nothing is held. Body is
+            {"error": "Internal Server Error"}. Replay with the same requestId and body.
+
   /unconfirmedBooking/status:
     # The pre-share check: is each booking still safe to share? status is RESERVED, SHARED,
     # REBOOKED, SURPLUS, UNLISTED, EXPIRED, RELEASED or NOT_FOUND; safeToShare is the decision.
@@ -1483,6 +1530,33 @@ components:
         # A plain string here so the generated model stays a String; the RAML JSON schema enforces
         # the two values.
         reason: { type: string, nullable: true }
+
+    # CRA-468. The RAML JSON schema of the same name enforces these rules.
+    CourtschedulerCreateUnconfirmedBookingsBulk:
+      type: object
+      required: [requestId, courtScheduleId, hearingStartTime, numberOfSlots]
+      properties:
+        requestId:        { type: string, minLength: 1, maxLength: 100 }
+        courtScheduleId:  { type: string, minLength: 1, maxLength: 100 }
+        # CRA-468. A plain string on purpose: format: date-time would make the generated field an OffsetDateTime.
+        hearingStartTime: { type: string, minLength: 1 }
+        # CRA-468. Explicit null accepted; same as absent.
+        duration:         { type: integer, nullable: true }
+        numberOfSlots:    { type: integer, minimum: 1, maximum: 100 }
+
+    # CRA-468.
+    CourtschedulerCreateUnconfirmedBookingsBulkResponse:
+      type: object
+      required: [bookingIds]
+      properties:
+        # CRA-468. Distinct, but no uniqueItems here: the generator would turn the List into a Set.
+        bookingIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
     ProvisionalBookingSlots:
       type: object

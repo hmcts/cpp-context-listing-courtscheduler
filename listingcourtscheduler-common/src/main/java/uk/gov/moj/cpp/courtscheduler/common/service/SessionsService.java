@@ -1196,6 +1196,42 @@ public class SessionsService {
         return empty();
     }
 
+    /**
+     * CRA-468: how many more holds of {@code durationMinutes} fit on this one session,
+     * counted the same way validateListModeSlotBased and validateListModeDurationBased count for a
+     * single hold. Overbooking is the caller's decision. {@code durationMinutes} is ignored for
+     * slot-based sessions; for duration-based ones the caller has already checked it is 1 or more,
+     * and has refused AM/PM split sessions (SESSION_NOT_SUPPORTED), so a split session here is a
+     * defect.
+     */
+    public int bookableCount(final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule session,
+                             final Integer durationMinutes) {
+        if (session.isSlotBased()) {
+            final long booked = allocatedListingService
+                    .getAllocatedListingsByCourtScheduleId(List.of(session.getCourtScheduleId()))
+                    .getOrDefault(session.getCourtScheduleId(), 0);
+            return clampToInt(session.getMaxSlots() - booked);
+        }
+        if (TRUE.equals(session.isSupportAdSplit())) {
+            throw new IllegalStateException("AM/PM split session " + session.getCourtScheduleId() + " reached bookableCount");
+        }
+        // CRA-468: the same free-minutes count as evaluateAvailability's non-split branch, but
+        // summed and subtracted in long, so a total past Integer.MAX_VALUE can never wrap into
+        // spurious free capacity.
+        final long maxDuration = session.getMaxDuration() != null ? session.getMaxDuration() : 0;
+        final long booked = allocatedListingService.getAllocatedListingEachBookedByCourtScheduleId(session.getCourtScheduleId()).stream()
+                .map(AllocatedListingEachBooked::getDuration)
+                .filter(Objects::nonNull)
+                .mapToLong(Integer::longValue)
+                .sum();
+        return clampToInt(Math.max(0L, maxDuration - booked) / durationMinutes);
+    }
+
+    /** CRA-468: a count clamped to [0, Integer.MAX_VALUE]. */
+    private static int clampToInt(final long count) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, count));
+    }
+
     private AvailabilityBreakdown evaluateAvailability(
             final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule cs) {
         if (TRUE.equals(cs.isSupportAdSplit())) {

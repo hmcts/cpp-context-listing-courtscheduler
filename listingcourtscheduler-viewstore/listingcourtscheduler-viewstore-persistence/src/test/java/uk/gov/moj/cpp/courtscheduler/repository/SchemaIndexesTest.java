@@ -56,6 +56,14 @@ class SchemaIndexesTest extends AbstractRepositoryTest {
         assertThat(indexes.keySet(), hasItem("court_act_business_date_session_idx_pm"));
     }
 
+    // CRA-468: changeset 059, for the nightly purge of old bulk reservation requests
+    @Test
+    void bulkReservationRequestIsIndexedOnCreatedAt() {
+        final Map<String, String> indexes = indexesOf("bulk_reservation_request");
+
+        assertThat(indexes.get("idx_bulk_reservation_request_created_at"), containsString("(created_at)"));
+    }
+
     @Test
     void oneHearingCanStillBeBookedOnlyOncePerSession() {
         final AllocatedListing first = newAllocatedListingWithSavedSchedule();

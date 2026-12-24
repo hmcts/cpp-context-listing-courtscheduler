@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "description": "CRA-468: POST /unconfirmedBookings/bulk 200 body (the service also adds its _metadata envelope).",
+  "type": "object",
+  "properties": {
+    "bookingIds": {
+      "description": "1 to numberOfSlots distinct booking ids, in grant order, one held slot each.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      }
+    }
+  },
+  "required": [
+    "bookingIds"
+  ]
+}

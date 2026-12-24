@@ -18,6 +18,10 @@ import org.springframework.http.ResponseEntity;
  */
 class AuthorizationIntegrationTest extends IntegrationTestBase {
 
+    // CRA-468
+    private static final String BULK_PATH = "/unconfirmedBookings/bulk";
+    private static final String BULK_MT = "application/vnd.courtscheduler.create.unconfirmed.bookings.bulk+json";
+
     private static final String GET_COURT_SCHEDULE_QUERY =
             "/courtschedule?courtCentreId=" + UUID.randomUUID()
                     + "&sessionStartDate=2026-01-01"
@@ -89,5 +93,37 @@ class AuthorizationIntegrationTest extends IntegrationTestBase {
                 "application/vnd.courtscheduler.search.court-schedules-by-id+json");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    // ---------------------------------------------------------------------
+    // CRA-468: POST /unconfirmedBookings/bulk is for system users only
+    // ---------------------------------------------------------------------
+
+    // I11
+    @Test
+    void courtScheduleUser_isDeniedTheBulkReservation() {
+        assertThat(post(BULK_PATH, COURT_SCHEDULE_USER_ID, BULK_MT, bulkBodyForAnUnknownSession()).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    // I11
+    @Test
+    void deniedUser_isDeniedTheBulkReservation() {
+        assertThat(post(BULK_PATH, DENIED_USER_ID, BULK_MT, bulkBodyForAnUnknownSession()).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    // I11: past the filter, so the unknown session is what refuses it
+    @Test
+    void systemUser_reachesTheBulkReservation() {
+        final ResponseEntity<String> response = post(BULK_PATH, SYSTEM_USER_ID, BULK_MT, bulkBodyForAnUnknownSession());
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody()).isEqualTo("{\"error\":\"SESSION_NOT_AVAILABLE\"}");
+    }
+
+    private static String bulkBodyForAnUnknownSession() {
+        return "{\"requestId\":\"" + UUID.randomUUID() + "\",\"courtScheduleId\":\"" + UUID.randomUUID()
+                + "\",\"hearingStartTime\":\"2026-12-22T10:00:00.000Z\",\"numberOfSlots\":1}";
     }
 }
