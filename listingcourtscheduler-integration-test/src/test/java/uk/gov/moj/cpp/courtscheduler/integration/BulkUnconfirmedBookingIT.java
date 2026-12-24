@@ -4,6 +4,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.stream.Collectors.toSet;
 import static jakarta.ws.rs.core.Response.Status.ACCEPTED;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
+import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 import static jakarta.ws.rs.core.Response.Status.INTERNAL_SERVER_ERROR;
 import static jakarta.ws.rs.core.Response.Status.NOT_ACCEPTABLE;
 import static jakarta.ws.rs.core.Response.Status.OK;
@@ -64,6 +65,8 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
     private static final String SESSION_NOT_AVAILABLE = "SESSION_NOT_AVAILABLE";
     private static final String UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final int UNPROCESSABLE = 422;
+    // CRA-468: in no group, stubbed in wiremock/mappings/identity-denied-user.json
+    private static final UUID DENIED_USER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     // CRA-468: the idempotency rows of one request id
     private static final String REQUEST_ROWS = "SELECT count(*) FROM bulk_reservation_request WHERE request_id = ?";
     // CRA-468: time-of-day suffix appended to a session date
@@ -394,6 +397,23 @@ class BulkUnconfirmedBookingIT extends AbstractIT {
                 assertThat(refusedBody.getString(ERROR), is(SESSION_NOT_AVAILABLE));
             }
         }
+    }
+
+    // I11b (AC9): a caller outside SYSTEM_USERS is refused before anything is held. A real session
+    // with room, so a request that got past the filter would hold slots; USER_ID has COURT_SCHEDULE
+    // permissions but is not a system user, DENIED_USER_ID is in no group.
+    @Test
+    void aCallerOutsideSystemUsersIsRefused_andNothingIsHeld() throws SQLException {
+        final CourtSchedule session = slotSession(10, false);
+        for (final UUID caller : List.of(USER_ID, DENIED_USER_ID)) {
+            final String requestId = newRequestId();
+            try (Response refused = postCommand(BULK_PATH, BULK_MT, caller, bulkBody(requestId, session, 3))) {
+                assertThat(caller + " must be refused", refused.getStatus(), is(FORBIDDEN.getStatusCode()));
+            }
+            assertThat("a refused caller leaves no idempotency record", count(REQUEST_ROWS, requestId), is(0));
+        }
+        assertThat(slotsLeft(session), is(10));
+        assertThat(rowsOn(session), is(0));
     }
 
     // I12: a fault after the holds and the log are written rolls everything back, and a replay succeeds
