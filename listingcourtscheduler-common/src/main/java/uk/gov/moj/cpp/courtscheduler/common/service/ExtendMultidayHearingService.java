@@ -108,17 +108,17 @@ public class ExtendMultidayHearingService {
         final LocalDate maxDate = currentSchedules.get(currentSchedules.size() - 1).getSessionDate();
 
         if (newEnd.equals(maxDate)) {
-            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, NO_CHANGE (newEnd == MAX)", Encode.forJava(hearingId));
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId={}, NO_CHANGE (newEnd == MAX)", Encode.forJava(hearingId));
             return currentSchedules;
         }
 
         if (newEnd.isBefore(maxDate)) {
-            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, SHRINK from {} to {}", Encode.forJava(hearingId), maxDate, newEnd);
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId={}, SHRINK from {} to {}", Encode.forJava(hearingId), maxDate, newEnd);
             allocatedListingRepository.deleteByHearingIdAndSessionDateGreaterThan(hearingId, newEnd);
             return hydrateSchedules(allocatedListingRepository.findByHearingIdOrderBySessionDateAsc(hearingId));
         }
 
-        LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, EXTEND from {} to {} (requested duration {} mins, requestedCourtRoomId {})",
+        LOGGER.info("[EXTEND-MULTIDAY] hearingId={}, EXTEND from {} to {} (requested duration {} mins, requestedCourtRoomId {})",
                 Encode.forJava(hearingId), maxDate, newEnd, durationInMinutes, Encode.forJava(requestedCourtRoomId));
         return doExtend(hearingId, currentSchedules, maxDate, newEnd, requestedCourtRoomId, earliestHearingTime,
                 perDayMinutes > 0 ? perDayMinutes : FULL_DAY_DURATION_MINS);
@@ -162,7 +162,7 @@ public class ExtendMultidayHearingService {
             }
         }
         if (!unavailable.isEmpty()) {
-            LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, NO_AVAILABILITY on {}", Encode.forJava(hearingId), unavailable);
+            LOGGER.info("[EXTEND-MULTIDAY] hearingId={}, NO_AVAILABILITY on {}", Encode.forJava(hearingId), unavailable);
             throw new ExtendMultidayHearingException(NO_AVAILABILITY,
                     "Tail days unavailable: " + unavailable, unavailable);
         }
@@ -211,7 +211,7 @@ public class ExtendMultidayHearingService {
                                                         final int perDayMinutes) {
         bookableByDate.forEach((day, session) -> {
             if (!hasSufficientAvailability(session, perDayMinutes)) {
-                LOGGER.info("[EXTEND-MULTIDAY] hearingId: {}, overbooking session {} on {}: {} mins available, {} mins needed (court-calendar always-assign rule)",
+                LOGGER.info("[EXTEND-MULTIDAY] hearingId={}, overbooking session {} on {}: {} mins available, {} mins needed (court-calendar always-assign rule)",
                         Encode.forJava(hearingId), Encode.forJava(session.getCourtScheduleId()), day,
                         getEffectiveAvailableDuration(session), perDayMinutes);
             }

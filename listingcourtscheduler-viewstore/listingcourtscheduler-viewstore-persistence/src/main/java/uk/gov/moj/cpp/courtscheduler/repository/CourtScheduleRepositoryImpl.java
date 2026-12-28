@@ -1155,7 +1155,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         final List<AllocatedSlot> updateAllocatedSlots = searchBookSlots(slots);
 
         if (isNotEmpty(updateAllocatedSlots)) {
-            LOGGER.info("bookSlotsWithoutCourtScheduleId updateAllocatedSlots {}", updateAllocatedSlots);
+            LOGGER.info("bookSlotsWithoutCourtScheduleId updateAllocatedSlots count={}", updateAllocatedSlots.size());
             persistHearingSlots(slots, false, updateAllocatedSlots);
             slots.clear();
             slots.addAll(updateAllocatedSlots.stream().toList());
@@ -1190,7 +1190,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         final List<AllocatedSlot> updateAllocatedSlots = getUpdatedAllocatedSlots(slots, true);
 
         if (isNotEmpty(updateAllocatedSlots)) {
-            LOGGER.info("bookSlotsWithoutCourtScheduleId updateAllocatedSlots {}", updateAllocatedSlots);
+            LOGGER.info("bookSlotsWithoutCourtScheduleId updateAllocatedSlots count={}", updateAllocatedSlots.size());
             persistHearingSlots(slots, isProvisionalSlot, updateAllocatedSlots);
             slots.clear();
             slots.addAll(updateAllocatedSlots.stream().toList());
@@ -1911,8 +1911,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
     }
 
     private List<uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule> processScheduleEntities(final List<CourtSchedule> scheduleEntities) {
-        final long mappingStartTime = System.nanoTime();
-
         final Set<String> courtScheduleIds = new TreeSet<>();
         final Map<String, CourtSchedule> courtScheduleMap = scheduleEntities.stream()
                 .collect(Collectors.toMap(CourtSchedule::getCourtScheduleId, Function.identity()));
@@ -1928,9 +1926,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
 
         domainSchedules.forEach(schedule ->
                 addSlotStartTimes(slotStartTimeList, schedule));
-
-        final long mappingEndTime = System.nanoTime();
-        LOGGER.info("PRF: Time taken for mapping : {}", (mappingEndTime - mappingStartTime) / 1_000_000);
 
         return domainSchedules;
     }
@@ -1957,7 +1952,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         if (courtScheduleIdList == null || courtScheduleIdList.isEmpty()) {
             return Collections.emptyList();
         }
-        final long startjudiciaryquery = System.nanoTime();
         final List<CourtScheduleJudiciary> courtScheduleJudiciaryList = new ArrayList<>();
         for (int i = 0; i < courtScheduleIdList.size(); i += ID_QUERY_BATCH_SIZE) {
             final List<String> batch = courtScheduleIdList.subList(i, Math.min(i + ID_QUERY_BATCH_SIZE, courtScheduleIdList.size()));
@@ -1967,8 +1961,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
             query.setParameter("courtScheduleIdList", batch);
             courtScheduleJudiciaryList.addAll(query.getResultList());
         }
-        final long endjudiciaryquery = System.nanoTime();
-        LOGGER.info("PRF: Time taken for judiciaryquery : {}", (endjudiciaryquery - startjudiciaryquery) / 1_000_000);
         return courtScheduleJudiciaryList;
     }
 
@@ -1977,7 +1969,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         if (courtScheduleList == null || courtScheduleList.isEmpty()) {
             return Collections.emptyList();
         }
-        final long startjudiciaryquery = System.nanoTime();
         final List<CourtScheduleJudiciary> courtScheduleJudiciaryList = new ArrayList<>();
         for (int i = 0; i < courtScheduleList.size(); i += ID_QUERY_BATCH_SIZE) {
             final List<CourtSchedule> batch = courtScheduleList.subList(i, Math.min(i + ID_QUERY_BATCH_SIZE, courtScheduleList.size()));
@@ -1988,8 +1979,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                 .setParameter("courtListingProfileIdList", batch.stream().map(CourtSchedule::getListingProfileId).toList())
                 .getResultList());
         }
-        final long endjudiciaryquery = System.nanoTime();
-        LOGGER.info("PRF: Time taken for judiciaryquery : {}", (endjudiciaryquery - startjudiciaryquery) / 1_000_000);
         return courtScheduleJudiciaryList;
     }
 
@@ -2193,7 +2182,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                                                                               final String courtSessionString,
                                                                               final String courtRoomNumber,
                                                                               final boolean isNarrowSearch) {
-        LOGGER.info("Criteria Query Params: courtCentreId {} sessionDate {} courtSessionString {} courtRoomNumber {}", ouCode, sessionDate, courtSessionString, courtRoomNumber);
         final List<String> businessType = List.of("REM", "NGAP", "GAP");
         final List<String> courtSession = List.of("AD", courtSessionString);
 
@@ -2216,7 +2204,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         }
 
         queryString.append("order by s.rota_business_type desc, s.court_room_number asc");
-        LOGGER.info("getCourtScheduleForSearchUpdateFilterCriteria Criteria Query Params: queryString {}", queryString);
         final jakarta.persistence.Query selectQuery = entityManager.createNativeQuery(queryString.toString(), NATIVE_QUERY_COURT_SCHEDULE_MAPPING_VIEW);
         params.forEach((key, value) -> {
             if (value != null) {
@@ -2342,18 +2329,13 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
 
         // If there's only one schedule, return it
         if (courtSchedules.size() == SINGLE_RESULT_COUNT) {
-            LOGGER.info("Only one court schedule found, returning it");
             return courtSchedules;
         }
-
-        LOGGER.info("Finding closest court schedule for requested time: {} comparing all schedules with same business type", requestedTime);
 
         // Calculate national break out time
         final LocalDate sessionDate = courtSchedules.get(0).getSessionDate();
         final Instant nationalBreakTime = TimezoneUtils.calculateNationalBreakTime(sessionDate).toInstant();
         final LocalDateTime nationalBreakOutTime = convertToLocalDateTime(nationalBreakTime);
-
-        LOGGER.info("National break out time calculated: {} for session date: {}", nationalBreakOutTime, sessionDate);
 
         // Create two separate filter lists based on national break out time
         final List<CourtSchedule> schedulesBeforeBreak = courtSchedules.stream()
@@ -2375,9 +2357,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                     return scheduleTime.isAfter(nationalBreakOutTime);
                 })
                 .toList();
-
-        LOGGER.info("Created separate filter lists - Before break: {} schedules, After break: {} schedules",
-                schedulesBeforeBreak.size(), schedulesAfterBreak.size());
 
         // Select the appropriate list based on requested time
         List<CourtSchedule> selectedSchedules;
@@ -2427,8 +2406,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                                                                    final LocalDate sessionDate,
                                                                    final LocalDateTime sessionStartTime,
                                                                    final String courtRoomId) {
-        LOGGER.info("Criteria Query Params: courtCentreId {} sessionDate {} hearingStartTime {} courtRoomId {}", courtCentreId, sessionDate, sessionStartTime, courtRoomId);
-
         final StringBuilder queryString = new StringBuilder(SEARCH_QUERY_INITIAL_CAPACITY)
                 .append("SELECT distinct s.*, case when al.id is not null then true else false end as hasHearingsBooked FROM "
                 + "court_schedule s left outer join  allocated_listings al on(s.id = al.court_schedule_id) WHERE s.active = true ");
@@ -2456,7 +2433,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         }
 
         queryString.append("order by s.rota_business_type desc, s.court_room_number asc");
-        LOGGER.info("searchListQueryFilterCriteriaForNonPolice Criteria Query Params: queryString {}", queryString);
         final jakarta.persistence.Query selectQuery = entityManager.createNativeQuery(queryString.toString(), NATIVE_QUERY_COURT_SCHEDULE_MAPPING_VIEW);
         params.forEach((key, value) -> {
             if (value != null) {
@@ -2470,7 +2446,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                                                               final LocalDate sessionDate,
                                                               final LocalDateTime sessionStartTime,
                                                               final String courtRoomId) {
-        LOGGER.info("Criteria Query Params: courtCentreId {} sessionDate {} hearingStartTime {} courtRoomId {}", courtCentreId, sessionDate, sessionStartTime, courtRoomId);
         final List<String> businessType = List.of("YFL", "TRFL", "DAFL", "NGAP", "GAP", "REM");
 
         final StringBuilder queryString = new StringBuilder(SEARCH_QUERY_INITIAL_CAPACITY)
@@ -2497,7 +2472,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         queryString.append("order by CASE s.rota_business_type when 'YFL' then 1 when 'TRFL' then 2 when 'DAFL' then 3 when 'NGAP' then 4 when 'GAP' then 5 when 'REM' then 6 else 7 END" +
                 ", s.court_room_number asc");
 
-        LOGGER.info("searchListQueryFilterCriteriaForPolice Criteria Query Params: queryString {}", queryString);
         final jakarta.persistence.Query selectQuery = entityManager.createNativeQuery(queryString.toString(), NATIVE_QUERY_COURT_SCHEDULE_MAPPING_VIEW);
         params.forEach((key, value) -> {
             if (value != null) {
@@ -2551,7 +2525,8 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                 allocatedListing.setHearingStartTime(toExactTimestamp(allocatedSlot.getHearingStartTime()).toInstant());
                 allocatedListing.setSource(allocatedSlot.getSource());
                 allocatedListing.setExpiresAt(allocatedSlot.getExpiresAt());
-                LOGGER.info("bookSlotsWithoutCourtScheduleId saveAllocatedListing {}", allocatedListing);
+                LOGGER.info("bookSlotsWithoutCourtScheduleId saveAllocatedListing courtScheduleId={}, hearingId={}",
+                        allocatedSlot.getCourtScheduleId(), allocatedSlot.getHearingId());
                 this.allocatedListingRepository.save(allocatedListing);
             } else {
                 LOGGER.info("Record already exists for courtScheduleId {} and hearingId {}",
@@ -2790,8 +2765,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
     }
 
     private Map<String, List<SlotStartTime>> getCountBasedAllocatedListing(final Set<String> courtScheduleIds, final Map<String, CourtSchedule> courtScheduleMap) {
-        LOGGER.info("number of courtScheduleIds : {}", courtScheduleIds.size());
-
         final List<String> idList = new ArrayList<>(courtScheduleIds);
         final Map<String, List<Pair<Timestamp, Integer>>> hearingStartTimeMapByCourtSchedule = new HashMap<>();
 
@@ -2801,10 +2774,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
                     .createNativeQuery("select court_schedule_id , hearing_start_time, count(*) as count,sum(duration) as duration from allocated_listings where court_schedule_id IN :courtScheduleId group by court_schedule_id , hearing_start_time");
             query.setParameter("courtScheduleId", batch);
 
-            final long allocatedListingsStartTime = System.nanoTime();
             final List<Object[]> queryResultList = query.getResultList();
-            final long allocatedListingsEndTime = System.nanoTime();
-            LOGGER.info("PRF: Time taken for allocatedListings : {} ", (allocatedListingsEndTime - allocatedListingsStartTime) / 1_000_000);
 
             queryResultList.forEach(response -> {
                 final String courtScheduleId = (String) response[0];
@@ -2876,7 +2846,6 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
             }
 
             resultStringListMap.put(courtScheduleId, slotStartTimes);
-            LOGGER.info("courtScheduleId : {} slotStartTimes : {}", courtScheduleId, slotStartTimes);
         });
         return resultStringListMap;
     }
@@ -2972,7 +2941,7 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         for (int currentHour = sessionStartHour; currentHour <= ctx.sessionEndHour(); currentHour++) {
             if ((currentHour == ctx.sessionEndHour() && ctx.sessionEndMinute() > 0) || currentHour < ctx.sessionEndHour()) {
                 if ((ctx.nationalBreakTimeStartHour() != 0) && (currentHour == ctx.nationalBreakTimeStartHour())) {
-                    LOGGER.info("Skipping national break slot at {}", currentHour);
+                    LOGGER.debug("Skipping national break slot at {}", currentHour);
                     continue;
                 }
 

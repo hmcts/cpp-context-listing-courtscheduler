@@ -132,8 +132,6 @@ public class JudiciaryAvailabilityRuleApiValidator {
 
     public JsonObject validateAddJudiciaryAvailabilityRuleForValidationEndpoint(final AddJudiciaryAvailabilityRuleRequest request,
                                                                                 final JudiciaryAvailabilityService service) {
-        LOGGER.info("Validating AddJudiciaryAvailabilityRule for validation endpoint: {}", request);
-
         JsonObject validation = validateRequestNotNull(request);
         if (!validation.isEmpty()) {
             return validation;
@@ -160,8 +158,6 @@ public class JudiciaryAvailabilityRuleApiValidator {
 
     public JsonObject validateUpdateJudiciaryAvailabilityRuleForValidationEndpoint(final UpdateJudiciaryAvailabilityRuleRequest request,
                                                                                     final JudiciaryAvailabilityService service) {
-        LOGGER.info("Validating UpdateJudiciaryAvailabilityRule for validation endpoint: {}", request);
-
         JsonObject validation = validateRequestNotNull(request);
         if (!validation.isEmpty()) {
             return validation;
@@ -192,8 +188,6 @@ public class JudiciaryAvailabilityRuleApiValidator {
 
     public JsonObject validateDeleteJudiciaryAvailabilityRuleForValidationEndpoint(final DeleteJudiciaryAvailabilityRuleRequest request,
                                                                                     final JudiciaryAvailabilityService service) {
-        LOGGER.info("Validating DeleteJudiciaryAvailabilityRule for validation endpoint: {}", request);
-
         final JsonObject validation = validateRequestNotNull(request);
         if (!validation.isEmpty()) {
             return validation;

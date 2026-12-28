@@ -77,6 +77,7 @@ services:
       # Spring Boot 4 disables OTLP metrics that fail at shutdown when no collector exists
       MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"
       MANAGEMENT_TRACING_ENABLED: "false"
+      LOG_FORMAT_CONSOLE: ${LOG_FORMAT_CONSOLE:-}
 
       # Liquibase explicitly enabled + changelog path (the legacy module bundles a
       # liquibase.properties on the classpath that confuses Spring Boot 4's

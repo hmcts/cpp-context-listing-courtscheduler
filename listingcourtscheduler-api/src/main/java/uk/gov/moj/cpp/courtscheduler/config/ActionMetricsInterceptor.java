@@ -97,7 +97,7 @@ public class ActionMetricsInterceptor implements HandlerInterceptor, WebMvcConfi
         }
     }
 
-    private static String resolveActionName(final HttpServletRequest request) {
+    /* package */ static String resolveActionName(final HttpServletRequest request) {
         final String explicit = request.getHeader(ACTION_HEADER);
         if (explicit != null && !explicit.isBlank()) {
             return explicit;

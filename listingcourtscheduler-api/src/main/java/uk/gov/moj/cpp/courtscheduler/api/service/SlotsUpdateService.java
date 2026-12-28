@@ -195,7 +195,7 @@ public class SlotsUpdateService {
     }
 
     public CrownFallbackResponse crownFallbackSearchAndBook(final CrownFallbackRequest request) {
-        LOGGER.info("[CROWN-FB] Received - hearingId: {}, centre: {}, date: {}, durationMins: {}, room: {}, source: {}",
+        LOGGER.info("[CROWN-FB] Received - hearingId={}, centre={}, date={}, durationMins={}, room={}, source={}",
                 Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), request.getHearingDate(),
                 request.getDurationInMinutes(), Encode.forJava(request.getCourtRoomId()), request.getSource());
 
@@ -203,7 +203,7 @@ public class SlotsUpdateService {
 
         final Optional<AllocatedListing> existing = courtScheduleRepository.findAllocatedListingByHearingId(request.getHearingId());
         if (existing.isPresent()) {
-            LOGGER.info("[CROWN-FB] Idempotent hit - hearingId: {} already allocated to courtScheduleId: {}",
+            LOGGER.info("[CROWN-FB] Idempotent hit - hearingId={} already allocated to courtScheduleId={}",
                     Encode.forJava(request.getHearingId()), Encode.forJava(existing.get().getCourtScheduleId()));
             return toResponseFromExisting(existing.get());
         }
@@ -231,7 +231,7 @@ public class SlotsUpdateService {
         allocatedListingRepository.updateSourceByHearingId(
                 request.getHearingId(), allocationSource);
 
-        LOGGER.info("[CROWN-FB] Success - hearingId: {}, courtScheduleId: {}, isDraft: {}, overbooked: {}, source: {}, allocationSource: {}",
+        LOGGER.info("[CROWN-FB] Success - hearingId={}, courtScheduleId={}, isDraft={}, overbooked={}, source={}, allocationSource={}",
                 Encode.forJava(request.getHearingId()), Encode.forJava(session.getCourtScheduleId()), session.getDraft(),
                 searchResult.overbooked(), request.getSource(), allocationSource);
 
@@ -491,7 +491,7 @@ public class SlotsUpdateService {
      * weekdays from the optional anchor, else searched across the court centre.
      */
     public CrownSearchAndBookResponse crownSearchAndBook(final CrownSearchAndBookRequest request) {
-        LOGGER.info("[CROWN-SAB] hearingId: {}, centre: {}, date: {}, endDate: {}, durationMins: {}, anchor: {}, source: {}",
+        LOGGER.info("[CROWN-SAB] hearingId={}, centre={}, date={}, endDate={}, durationMins={}, anchor={}, source={}",
                 Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), request.getHearingDate(), request.getEndDate(),
                 request.getDurationInMinutes(), Encode.forJava(request.getCourtScheduleId()), request.getSource());
 
@@ -539,7 +539,7 @@ public class SlotsUpdateService {
         if (heldAllocations.size() == 1 && matchingHeldSession.isPresent()) {
             final AllocatedListing allocation = heldAllocations.get(0);
             final CourtSchedule session = matchingHeldSession.get();
-            LOGGER.info("[CROWN-SAB] Idempotent hit - hearingId: {} already allocated to courtScheduleId: {} on the requested date/room",
+            LOGGER.info("[CROWN-SAB] Idempotent hit - hearingId={} already allocated to courtScheduleId={} on the requested date/room",
                     Encode.forJava(request.getHearingId()), Encode.forJava(allocation.getCourtScheduleId()));
             return toSearchAndBookResponse(toFullResponse(
                     request.getHearingId(), session, allocation.getDuration(), allocation.getSource(),
@@ -590,7 +590,7 @@ public class SlotsUpdateService {
     private CrownSearchAndBookResponse crownSingleDayMove(
             final CrownSearchAndBookRequest request, final List<AllocatedListing> heldAllocations,
             final Map<String, CourtSchedule> heldSessionById) {
-        LOGGER.info("[CROWN-SAB] Single-day move - hearingId: {}, held allocation(s): {}, date: {}, room: {}",
+        LOGGER.info("[CROWN-SAB] Single-day move - hearingId={}, held allocation(s): {}, date={}, room={}",
                 Encode.forJava(request.getHearingId()), heldAllocations.size(), request.getHearingDate(),
                 Encode.forJava(request.getCourtRoomId()));
 
@@ -620,7 +620,7 @@ public class SlotsUpdateService {
         // hearing-wide release inside the save would be redundant.
         persistSingleDayBooking(fallbackRequest, target.session(), SOURCE_MOVE, false);
 
-        LOGGER.info("[CROWN-SAB] Single-day move - hearingId: {}, now on courtScheduleId: {}, isDraft: {}, overbooked: {}",
+        LOGGER.info("[CROWN-SAB] Single-day move - hearingId={}, now on courtScheduleId={}, isDraft={}, overbooked={}",
                 Encode.forJava(request.getHearingId()), Encode.forJava(target.session().getCourtScheduleId()),
                 target.session().getDraft(), target.overbooked());
         return toSearchAndBookResponse(toResponse(fallbackRequest, target, SOURCE_MOVE));
@@ -636,7 +636,7 @@ public class SlotsUpdateService {
         try {
             return autoCreateSession(request);
         } catch (final CrownFallbackNoSessionException e) {
-            LOGGER.info("[CROWN-SAB] Single-day move - hearingId: {}, no session found or creatable on {}; existing allocation left intact, 422 NO_AVAILABILITY",
+            LOGGER.info("[CROWN-SAB] Single-day move - hearingId={}, no session found or creatable on {}; existing allocation left intact, 422 NO_AVAILABILITY",
                     Encode.forJava(request.getHearingId()), request.getHearingDate());
             throw new ExtendMultidayHearingException(NO_AVAILABILITY, e.getMessage(), List.of(request.getHearingDate()));
         }
@@ -729,7 +729,7 @@ public class SlotsUpdateService {
             if (blockStart != null && blockStart.equals(request.getHearingDate()) && !anchorOutsideBlock) {
                 final LocalDate requestedEnd = resolveRequestedEndDate(request);
                 final int perDayMinutes = resolvePerDayMinutes(request, blockStart, requestedEnd);
-                LOGGER.info("[CROWN-SAB] Multiday resize - hearingId: {}, existing block {}..{} ({} day(s)), requested end {} — extend/shrink in place, room {}, perDay {} mins",
+                LOGGER.info("[CROWN-SAB] Multiday resize - hearingId={}, existing block {}..{} ({} day(s)), requested end {} — extend/shrink in place, room {}, perDay {} mins",
                         Encode.forJava(request.getHearingId()), blockStart,
                         existingSessions.get(existingSessions.size() - 1).getSessionDate(),
                         existingSessions.size(), requestedEnd, Encode.forJava(request.getCourtRoomId()), perDayMinutes);
@@ -772,7 +772,7 @@ public class SlotsUpdateService {
     private List<CourtSchedule> findNoAnchorCrownRun(final CrownSearchAndBookRequest request, final int daysNeeded,
                                                      final boolean finalSessionsOnly) {
         if (request.getCourtRoomId() != null && !request.getCourtRoomId().isBlank()) {
-            LOGGER.info("[CROWN-SAB] No-anchor search kept to courtroom {} - hearingId: {}, from {}, {} day(s), finalOnly: {}",
+            LOGGER.info("[CROWN-SAB] No-anchor search kept to courtroom {} - hearingId={}, from {}, {} day(s), finalOnly={}",
                     Encode.forJava(request.getCourtRoomId()), Encode.forJava(request.getHearingId()),
                     request.getHearingDate(), daysNeeded, finalSessionsOnly);
             return courtScheduleRepository.findConsecutiveDurationBasedSessionsInCourtRoom(
@@ -793,7 +793,7 @@ public class SlotsUpdateService {
     private CrownSearchAndBookResponse crownMultiDayMove(
             final CrownSearchAndBookRequest request, final List<AllocatedListing> existingAllocations,
             final List<CourtSchedule> existingSessions) {
-        LOGGER.info("[CROWN-SAB] Multiday move - hearingId: {}, existing allocation(s): {}, new anchor: {}, room: {}",
+        LOGGER.info("[CROWN-SAB] Multiday move - hearingId={}, existing allocation(s): {}, new anchor={}, room={}",
                 Encode.forJava(request.getHearingId()), existingAllocations.size(), Encode.forJava(request.getCourtScheduleId()),
                 Encode.forJava(request.getCourtRoomId()));
 
@@ -817,14 +817,14 @@ public class SlotsUpdateService {
             if (isAllocatedBlockEdit(request, existingSessions)) {
                 final List<LocalDate> unavailable =
                         datesWithoutCandidate(request.getHearingDate(), daysNeeded, rawCandidates);
-                LOGGER.info("[CROWN-SAB] Multiday move - hearingId: {}, no qualifying run for an allocated block; existing allocation left intact, 422 NO_AVAILABILITY on {}",
+                LOGGER.info("[CROWN-SAB] Multiday move - hearingId={}, no qualifying run for an allocated block; existing allocation left intact, 422 NO_AVAILABILITY on {}",
                         Encode.forJava(request.getHearingId()), unavailable);
                 throw new ExtendMultidayHearingException(NO_AVAILABILITY,
                         format("No consecutive sessions to move hearing %s onto; unavailable dates: %s",
                                 request.getHearingId(), unavailable),
                         unavailable);
             }
-            LOGGER.info("[CROWN-SAB] Multiday move - hearingId: {}, no qualifying run found; existing allocation left intact",
+            LOGGER.info("[CROWN-SAB] Multiday move - hearingId={}, no qualifying run found; existing allocation left intact",
                     Encode.forJava(request.getHearingId()));
             return new CrownSearchAndBookResponse(
                     request.getHearingId(), null, null, Collections.emptyList(),
@@ -857,7 +857,7 @@ public class SlotsUpdateService {
      * ignored. This reverses the multi-day consecutive booking of SPRDT-1089 AC4/AC5.
      */
     public MagsSearchAndBookResponse magsSearchAndBook(final MagsSearchAndBookRequest request) {
-        LOGGER.info("[MAGS-SAB] hearingId: {}, centre: {}, date: {}, endDate: {}, durationMins: {}, isPolice: {}",
+        LOGGER.info("[MAGS-SAB] hearingId={}, centre={}, date={}, endDate={}, durationMins={}, isPolice={}",
                 Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), request.getHearingDate(), request.getEndDate(),
                 request.getDurationInMinutes(), request.getIsPolice());
 
@@ -938,7 +938,7 @@ public class SlotsUpdateService {
 
         // Only now that every day has a session: release the prior allocation (payback), then book.
         if (courtScheduleRepository.findAllocatedListingByHearingId(hearingId).isPresent()) {
-            LOGGER.info("[MOVE-PAST] Releasing prior allocation - hearingId: {}", Encode.forJava(hearingId));
+            LOGGER.info("[MOVE-PAST] Releasing prior allocation - hearingId={}", Encode.forJava(hearingId));
             courtScheduleRepository.releaseOldAllocatedListings(hearingId);
         }
         // What each day already holds, before this hearing is booked onto it: counted from
@@ -1089,7 +1089,7 @@ public class SlotsUpdateService {
     public ChangeCourtRoomForMultidayHearingResponse changeCourtRoomForMultidayHearing(
             final ChangeCourtRoomForMultidayHearingRequest request) {
         final String hearingId = request.getHearingId();
-        LOGGER.info("[CHANGE-ROOM-MULTIDAY] hearingId: {}, requestedDays: {}",
+        LOGGER.info("[CHANGE-ROOM-MULTIDAY] hearingId={}, requestedDays={}",
                 Encode.forJava(hearingId), request.getDays().size());
 
         final List<AllocatedListing> existingAllocations = allocatedListingRepository.findByHearingId(hearingId);
@@ -1414,7 +1414,7 @@ public class SlotsUpdateService {
 
     private static void throwIfPersistFailed(final Result result, final String hearingId) {
         if (!Boolean.TRUE.equals(result.getSuccess())) {
-            LOGGER.warn("[BOOKING] persist failed - hearingId: {}, reason: {}", Encode.forJava(hearingId), result.getMsg());
+            LOGGER.warn("[BOOKING] persist failed - hearingId={}, reason={}", Encode.forJava(hearingId), result.getMsg());
             throw new SlotsBookException(
                     "Failed to persist booking for hearingId " + hearingId + ": " + result.getMsg());
         }

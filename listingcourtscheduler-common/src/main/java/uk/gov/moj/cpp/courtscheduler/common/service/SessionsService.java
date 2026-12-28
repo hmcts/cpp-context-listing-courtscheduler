@@ -908,18 +908,14 @@ public class SessionsService {
     }
 
     public JsonObject validateSessionIntegrity(final Session session, final LocalDate startDate, final LocalDate endDate, final Integer repeatFor, final RepeatFrequency frequency) {
-        final long totalStartTime = System.currentTimeMillis();
         logger.info("validateSessionIntegrity to check session integrity");
         
         final String jurisdiction = nonNull(session.getJurisdiction()) ? session.getJurisdiction() : MAGISTRATES.getJurisdiction();
         final boolean isDraft = isStoredAsDraft(session);
         
-        long stepStart = System.currentTimeMillis();
         final List<uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule> sessionsToCompare = courtScheduleRepository
                 .getSimilarSessions(session.getCourtCentreId(), session.getCourtRoomId(), session.getBusinessType(), startDate, endDate, jurisdiction, isDraft);
-        logger.info("[PERF] getSimilarSessions DB query took {} ms, returned {} records", System.currentTimeMillis() - stepStart, sessionsToCompare.size());
         
-        stepStart = System.currentTimeMillis();
         // session.repeatDays is a set, if it includes dayofweekvalue of sessionsToCompare
         for (final uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule sessionToCompare : sessionsToCompare) {
             logger.debug("validateSessionIntegrity sessionToCompare : {}", sessionToCompare);
@@ -931,13 +927,9 @@ public class SessionsService {
                 isDuplicate = validatedWeeklyFrequency(session, sessionToCompare, startDate, endDate, repeatFor);
             }
             if (isDuplicate) {
-                logger.info("[PERF] validateSessionIntegrity comparison loop took {} ms (found duplicate)", System.currentTimeMillis() - stepStart);
-                logger.info("[PERF] validateSessionIntegrity total took {} ms", System.currentTimeMillis() - totalStartTime);
                 return buildErrorResponse(format(ErrorMessages.DUPLICATE_SESSIONS, sessionToCompare.getCourtScheduleId()));
             }
         }
-        logger.info("[PERF] validateSessionIntegrity comparison loop took {} ms (no duplicates)", System.currentTimeMillis() - stepStart);
-        logger.info("[PERF] validateSessionIntegrity total took {} ms", System.currentTimeMillis() - totalStartTime);
         return JsonValue.EMPTY_JSON_OBJECT;
     }
 

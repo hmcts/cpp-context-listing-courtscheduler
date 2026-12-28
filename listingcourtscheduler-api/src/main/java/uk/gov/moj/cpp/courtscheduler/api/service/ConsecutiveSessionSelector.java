@@ -77,7 +77,7 @@ public final class ConsecutiveSessionSelector {
             final LocalDate currentDate = sessions.get(i).getSessionDate();
             final LocalDate expectedNextBusinessDay = SessionAvailability.getNextBusinessDay(previousDate);
             if (!currentDate.equals(expectedNextBusinessDay)) {
-                LOGGER.info("[MULTIDAY-SEARCH] hearingId: {}, gap detected between {} ({}) and {} ({}), expected next business day: {}",
+                LOGGER.info("[MULTIDAY-SEARCH] hearingId={}, gap detected between {} ({}) and {} ({}), expected next business day={}",
                         Encode.forJava(hearingId),
                         Encode.forJava(sessions.get(i - 1).getCourtScheduleId()), previousDate,
                         Encode.forJava(sessions.get(i).getCourtScheduleId()), currentDate,

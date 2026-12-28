@@ -41,7 +41,6 @@ import java.util.Optional;
 import jakarta.inject.Inject;
 import jakarta.json.JsonObject;
 
-import org.owasp.encoder.Encode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -128,8 +127,6 @@ public class HearingSlotsApiValidator {
 
     public JsonObject listHearingSlotsValidation(final List<HearingSlot> hearingSlots) {
 
-        LOGGER.info("Validating list Hearing Slots input : {}", hearingSlots);
-
         for (final HearingSlot hearingSlot : hearingSlots) {
             final List<RequestedCourtSchedule> schedules = hearingSlot.getCourtScheduleIds();
 
@@ -212,10 +209,6 @@ public class HearingSlotsApiValidator {
      * when valid; otherwise a {@code {errorMessage: ...}} object the handler surfaces as HTTP 400.</p>
      */
     public JsonObject crownSearchAndBookValidation(final CrownSearchAndBookRequest request) {
-        LOGGER.info("Validating crownSearchAndBook: hearingId={}, courtCentreId={}, hearingDate={}, durationInMinutes={}, courtScheduleId={}",
-                Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), request.getHearingDate(),
-                request.getDurationInMinutes(), Encode.forJava(request.getCourtScheduleId()));
-
         if (isBlank(request.getHearingId())) {
             return getMessage(RequestParameterConstant.HEARING_ID.getLabel());
         }
@@ -257,10 +250,6 @@ public class HearingSlotsApiValidator {
      * {@code courtScheduleId} is rejected. Returns {@code EMPTY_JSON_OBJECT} when valid.</p>
      */
     public JsonObject magsSearchAndBookValidation(final MagsSearchAndBookRequest request) {
-        LOGGER.info("Validating magsSearchAndBook: hearingId={}, courtCentreId={}, hearingDate={}, durationInMinutes={}, isPolice={}",
-                Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), request.getHearingDate(),
-                request.getDurationInMinutes(), request.getIsPolice());
-
         if (isBlank(request.getHearingId())) {
             return getMessage(RequestParameterConstant.HEARING_ID.getLabel());
         }
@@ -288,10 +277,6 @@ public class HearingSlotsApiValidator {
      * past-only rule is enforced before validation, in {@code CourtSchedulerApi}.</p>
      */
     public JsonObject moveHearingToPastDateValidation(final MoveHearingToPastDateRequest request) {
-        LOGGER.info("Validating moveHearingToPastDate: hearingId={}, courtCentreId={}, courtRoomId={}, jurisdiction={}, startDate={}",
-                Encode.forJava(request.getHearingId()), Encode.forJava(request.getCourtCentreId()), Encode.forJava(request.getCourtRoomId()),
-                request.getJurisdiction(), request.getStartDate());
-
         if (isBlank(request.getHearingId())) {
             return getMessage(RequestParameterConstant.HEARING_ID.getLabel());
         }
