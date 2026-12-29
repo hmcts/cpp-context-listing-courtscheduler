@@ -28,7 +28,10 @@ import uk.gov.moj.cpp.courtscheduler.api.validator.ValidationException;
 import uk.gov.moj.cpp.courtscheduler.common.service.AllocatedListingService;
 import uk.gov.moj.cpp.courtscheduler.openapi.model.AllocatedSlot;
 import uk.gov.moj.cpp.courtscheduler.domain.HearingSlotRequestParam;
+import uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant;
 import uk.gov.moj.cpp.courtscheduler.openapi.api.HearingslotsOpenApi;
+
+import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER;
 
 /**
  * Implements {@link HearingslotsOpenApi} — replaces the legacy {@code @Handles} for
@@ -47,9 +50,8 @@ public class HearingSlotsApi implements HearingslotsOpenApi {
     // CRA-469: a constant, because PMD rejects a literal in the if/else that now picks the search
     private static final String GET_HEARING_IDS_ACCEPT = "application/vnd.courtscheduler.get.hearing.ids+json";
     // CRA-469: Spring's Integer binding reads "2 5" as 25 and "0x19" as hex, so the raw value is checked as plain decimal
-    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots";
+    private static final String MIN_AVAILABLE_SLOTS = RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel();
     private static final Pattern DECIMAL_INTEGER = Pattern.compile("^-?[0-9]+$");
-    private static final String MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER = "minAvailableSlots must be a whole number";
 
     private final SlotsUpdateService slotsUpdateService;
     private final SlotsSearchService slotsSearchService;

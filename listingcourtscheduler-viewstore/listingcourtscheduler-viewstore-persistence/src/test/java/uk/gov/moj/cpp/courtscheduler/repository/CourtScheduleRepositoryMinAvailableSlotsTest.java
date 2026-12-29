@@ -10,7 +10,6 @@ import uk.gov.moj.cpp.courtscheduler.domain.utils.TimezoneUtils;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.AllocatedListing;
 import uk.gov.moj.cpp.courtscheduler.persist.entity.CourtSchedule;
 
-import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -206,11 +205,11 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
     }
 
     @Test
-    void shouldEndThePageOrderWithIdOnlyWhenTheParameterIsSent() throws ReflectiveOperationException { // R9b
+    void shouldEndThePageOrderWithIdOnlyWhenTheParameterIsSent() { // R9b
         final CourtScheduleRepositoryImpl impl = new CourtScheduleRepositoryImpl();
 
-        final String withParameter = orderByClauseOf(buildFullQuery(impl, request(DEFAULT_MIN_AVAILABLE_SLOTS)));
-        final String withoutParameter = orderByClauseOf(buildFullQuery(impl, request(null)));
+        final String withParameter = orderByClauseOf(impl.buildFullQuery(request(DEFAULT_MIN_AVAILABLE_SLOTS)));
+        final String withoutParameter = orderByClauseOf(impl.buildFullQuery(request(null)));
 
         assertEquals(TIE_BROKEN_ORDER_BY, withParameter);
         // Without the parameter the page SQL keeps its original order, with no id key.
@@ -347,16 +346,6 @@ class CourtScheduleRepositoryMinAvailableSlotsTest extends AbstractRepositoryTes
         return schedules.stream()
                 .map(uk.gov.moj.cpp.courtscheduler.openapi.model.CourtSchedule::getCourtScheduleId)
                 .collect(Collectors.toSet());
-    }
-
-    /** The page SQL as built for this request; the method is private, so read it reflectively. */
-    private static String buildFullQuery(final CourtScheduleRepositoryImpl impl,
-                                         final HearingSlotRequestParam requestParam)
-            throws ReflectiveOperationException {
-        final Method method = CourtScheduleRepositoryImpl.class.getDeclaredMethod("buildFullQuery",
-                HearingSlotRequestParam.class);
-        method.setAccessible(true);
-        return (String) method.invoke(impl, requestParam);
     }
 
     /** From the last ORDER BY up to LIMIT, whitespace collapsed. */

@@ -1793,7 +1793,8 @@ public class CourtScheduleRepositoryImpl implements CourtScheduleRepositoryCusto
         return params;
     }
 
-    private String buildFullQuery(final HearingSlotRequestParam requestParam) {
+    // package-private so CourtScheduleRepositoryMinAvailableSlotsTest can check the page order (CRA-469)
+    /* default */ String buildFullQuery(final HearingSlotRequestParam requestParam) {
         final StringBuilder query = new StringBuilder(HEARING_SLOTS_QUERY_INITIAL_CAPACITY).append(GET_HEARING_SLOTS_QUERY_MANDATORY_PARAMS);
         appendOptionalPredicates(query, requestParam);
         // CRA-469: unique page order when the capacity filter is on; unchanged without it

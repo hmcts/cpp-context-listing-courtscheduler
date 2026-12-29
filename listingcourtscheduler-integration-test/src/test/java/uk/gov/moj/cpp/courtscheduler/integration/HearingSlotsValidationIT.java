@@ -88,22 +88,12 @@ class HearingSlotsValidationIT extends AbstractIT {
         assertThat(new JSONObject(response.getPayload()).getString("error"), is("minAvailableSlots must be 1 or more"));
     }
 
-    // CRA-469 I7: not a whole number in int range fails binding; Spring's message names the parameter
+    // CRA-469 I7: every value that is not a plain whole number in int range gets the same message, whether
+    // Spring's binding refuses it ("abc", "2.5", out of range) or binding would accept it and the raw check
+    // refuses it ("2 5", sent URL-encoded, read as 25; "0x19" read as hex 25)
     @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
-    @ValueSource(strings = {"abc", "2.5", "99999999999"})
-    void shouldReturn400WhenMinAvailableSlotsIsNotAnInteger(final String value) {
-        final Map<String, Object> params = validGetHearingSlotsParams();
-        params.put(MIN_AVAILABLE_SLOTS, value);
-        final ResponseData response = getHearingSlots(params);
-        assertThat(response.getStatus().getStatusCode(), is(BAD_REQUEST.getStatusCode()));
-        assertThat(new JSONObject(response.getPayload()).getString("error"), containsString(MIN_AVAILABLE_SLOTS));
-    }
-
-    // CRA-469 I7: Spring's Integer binding would read "2 5" (sent URL-encoded) as 25 and "0x19" as hex 25;
-    // the raw value must be plain decimal
-    @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
-    @ValueSource(strings = {"2 5", "0x19"})
-    void shouldReturn400WhenMinAvailableSlotsIsNotPlainDecimal(final String value) {
+    @ValueSource(strings = {"abc", "2.5", "99999999999", "2 5", "0x19"})
+    void shouldReturn400WhenMinAvailableSlotsIsNotAWholeNumber(final String value) {
         final Map<String, Object> params = validGetHearingSlotsParams();
         params.put(MIN_AVAILABLE_SLOTS, value);
         final ResponseData response = getHearingSlots(params);

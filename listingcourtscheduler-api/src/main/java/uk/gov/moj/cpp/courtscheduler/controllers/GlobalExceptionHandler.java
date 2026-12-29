@@ -13,8 +13,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
+import uk.gov.moj.cpp.courtscheduler.domain.RequestParameterConstant;
 
 import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.ERROR;
+import static uk.gov.moj.cpp.courtscheduler.api.ApiConstants.MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER;
 
 /**
  * Reproduces the legacy framework's error response shape so the UI's error
@@ -61,7 +63,19 @@ public class GlobalExceptionHandler {
             jakarta.json.JsonException.class
     })
     public ResponseEntity<Map<String, Object>> handleMissingRequestParam(final Exception ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorBody(List.of(ex.getMessage())));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorBody(List.of(badRequestMessage(ex))));
+    }
+
+    /**
+     * CRA-469: a minAvailableSlots Spring cannot bind to an Integer ("abc", "2.5", out of int range) gets the
+     * same message as the values HearingSlotsApi rejects itself ("2 5", "0x19"), not Spring's conversion text.
+     */
+    private static String badRequestMessage(final Exception ex) {
+        if (ex instanceof org.springframework.web.method.annotation.MethodArgumentTypeMismatchException mismatch
+                && RequestParameterConstant.MIN_AVAILABLE_SLOTS.getLabel().equals(mismatch.getName())) {
+            return MIN_AVAILABLE_SLOTS_NOT_A_WHOLE_NUMBER;
+        }
+        return ex.getMessage();
     }
 
     /** Method validation (jakarta.validation on @RequestParam) failures → 400. */
