@@ -280,6 +280,18 @@ paths:
           description: Status filter for court schedules
           schema: { type: string, enum: [DRAFT, FINAL, ALL], default: ALL }
         - in: query
+          name: minAvailableSlots
+          required: false
+          description: >-
+            1 or more; a value that is not a plain whole number, or is 0 or less, gives 400.
+            Only slot-based sessions with at least this many free slots (every allocated slot counts
+            as taken, unconfirmed holds included), plus slot-based sessions that allow overbooking.
+            Takes precedence over showOverbookedSlots: a full session is left out even when
+            showOverbookedSlots=true. With isSlotBased=false, or a Crown search that needs whole
+            duration-based days, the result is always empty. results and pageCount count the
+            filtered set. With the hearing-ids Accept the value is validated, then ignored.
+          schema: { type: integer }
+        - in: query
           name: jurisdiction
           required: true
           description: Court jurisdiction type

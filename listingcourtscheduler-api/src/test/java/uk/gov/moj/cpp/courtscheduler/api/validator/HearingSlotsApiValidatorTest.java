@@ -40,6 +40,7 @@ class HearingSlotsApiValidatorTest {
     private static final String CROWN_2 = "CROWN";
     private static final String ERROR_MESSAGE = "errorMessage";
     private static final String TEST_SCHEDULE_ID = "test-schedule-id";
+    private static final String MIN_AVAILABLE_SLOTS_ERROR = "minAvailableSlots must be 1 or more"; // CRA-469
 
     private static final String VALID_START_DATE = "2025-07-28";
     private static final String VALID_END_DATE = "2025-07-30";
@@ -721,4 +722,39 @@ class HearingSlotsApiValidatorTest {
         }
     }
 
+    // --- CRA-469: minAvailableSlots ---
+
+    /** CRA-469: the valid request with only minAvailableSlots varied. */
+    private static HearingSlotRequestParam validRequestWithMinAvailableSlots(final Integer minAvailableSlots) {
+        return new HearingSlotRequestParam(ADULT_2, VALID_START_DATE, VALID_END_DATE, null, "L2", "OU", "10", "1",
+                null, null, null, null, null, null, false, null, null, null, minAvailableSlots);
+    }
+
+    @Test
+    void shouldRejectZeroMinAvailableSlots() { // CRA-469 V1
+        final JsonObject result = validator.getHearingSlotsValidation(validRequestWithMinAvailableSlots(0));
+
+        assertEquals(MIN_AVAILABLE_SLOTS_ERROR, result.getString(ERROR_MESSAGE));
+    }
+
+    @Test
+    void shouldRejectNegativeMinAvailableSlots() { // CRA-469 V2
+        final JsonObject result = validator.getHearingSlotsValidation(validRequestWithMinAvailableSlots(-1));
+
+        assertEquals(MIN_AVAILABLE_SLOTS_ERROR, result.getString(ERROR_MESSAGE));
+    }
+
+    @Test
+    void shouldAcceptMinAvailableSlotsOfOne() { // CRA-469 V3
+        final JsonObject result = validator.getHearingSlotsValidation(validRequestWithMinAvailableSlots(1));
+
+        assertEquals(EMPTY_JSON_OBJECT, result);
+    }
+
+    @Test
+    void shouldAcceptAbsentMinAvailableSlots() { // CRA-469 V4
+        final JsonObject result = validator.getHearingSlotsValidation(validRequestWithMinAvailableSlots(null));
+
+        assertEquals(EMPTY_JSON_OBJECT, result);
+    }
 }

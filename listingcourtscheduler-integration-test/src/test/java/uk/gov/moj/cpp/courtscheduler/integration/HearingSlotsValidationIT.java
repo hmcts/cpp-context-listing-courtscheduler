@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.json.JSONObject;
 
 /**
  * Integration tests for GET hearing slots and MAGS search-and-book request validations.
@@ -32,6 +34,7 @@ class HearingSlotsValidationIT extends AbstractIT {
     private static final String HEARING_SLOTS_URL = "/hearingslots";
     private static final String GET_HEARING_SLOTS_ACCEPT = "application/vnd.courtscheduler.get.hearing.slots+json";
     private static final String MAGS_ACCEPT = "application/vnd.courtscheduler.mags.search.and.book+json";
+    private static final String MIN_AVAILABLE_SLOTS = "minAvailableSlots"; // CRA-469
 
     /** Minimal valid query params for GET hearing slots (panel, dates, ouCode, pageSize, pageNumber). */
     private static Map<String, Object> validGetHearingSlotsParams() {
@@ -72,6 +75,30 @@ class HearingSlotsValidationIT extends AbstractIT {
         // Spring's missing-required-parameter message ("Required request parameter 'X' ... is not
         // present") replaces the legacy framework's "has no value" text; same 400 semantics.
         assertThat(response.getPayload(), containsString("is not present"));
+    }
+
+    // CRA-469 I7: 0 or less is rejected by the validator with a fixed message
+    @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
+    @ValueSource(strings = {"0", "-1"})
+    void shouldReturn400WhenMinAvailableSlotsIsBelowOne(final String value) {
+        final Map<String, Object> params = validGetHearingSlotsParams();
+        params.put(MIN_AVAILABLE_SLOTS, value);
+        final ResponseData response = getHearingSlots(params);
+        assertThat(response.getStatus().getStatusCode(), is(BAD_REQUEST.getStatusCode()));
+        assertThat(new JSONObject(response.getPayload()).getString("error"), is("minAvailableSlots must be 1 or more"));
+    }
+
+    // CRA-469 I7: every value that is not a plain whole number in int range gets the same message, whether
+    // Spring's binding refuses it ("abc", "2.5", out of range) or binding would accept it and the raw check
+    // refuses it ("2 5", sent URL-encoded, read as 25; "0x19" read as hex 25)
+    @ParameterizedTest(name = "minAvailableSlots={0} gives 400")
+    @ValueSource(strings = {"abc", "2.5", "99999999999", "2 5", "0x19"})
+    void shouldReturn400WhenMinAvailableSlotsIsNotAWholeNumber(final String value) {
+        final Map<String, Object> params = validGetHearingSlotsParams();
+        params.put(MIN_AVAILABLE_SLOTS, value);
+        final ResponseData response = getHearingSlots(params);
+        assertThat(response.getStatus().getStatusCode(), is(BAD_REQUEST.getStatusCode()));
+        assertThat(new JSONObject(response.getPayload()).getString("error"), is("minAvailableSlots must be a whole number"));
     }
 
     @Test
