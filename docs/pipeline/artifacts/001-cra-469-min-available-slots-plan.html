@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-29 project=CRA-469 kind=report version=2 -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRA-469 — minAvailableSlots filter — Implementation Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#5f857b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:940px;margin:0 auto;padding:44px 24px 110px}
+  .mono{font-family:'JetBrains Mono',monospace}
+
+  header{margin-bottom:40px}
+  .kicker{font:700 11px/1 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  .sub{color:var(--muted);max-width:64ch}
+
+  /* overall progress bar */
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));
+    box-shadow:0 0 14px rgba(47,230,182,.5);animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,42%)}}
+
+  /* phase timeline (HERO COMPONENT) */
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-child::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.done>.pin{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+  .phase.active>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15);animation:beat 2s infinite}
+  @keyframes beat{50%{box-shadow:0 0 0 8px rgba(47,230,182,.05)}}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.active .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.d{color:var(--done)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)}
+  .ph-desc{color:var(--txt);font-size:14px;margin-bottom:14px}
+
+  /* task checklist */
+  ul.tasks{list-style:none;margin:6px 0 14px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:6px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:2px;position:relative}
+  ul.tasks li.x .box{background:var(--teal);border-color:var(--teal)}
+  ul.tasks li.x .box::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;color:var(--bg);font-size:12px;font-weight:800}
+  ul.tasks li.x{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--teal-dim)}
+  ul.tasks li.doing .box{border-color:var(--teal);box-shadow:0 0 0 3px rgba(47,230,182,.12)}
+
+  /* gantt-style effort bars */
+  .gantt{margin-top:14px;border-top:1px dashed var(--edge);padding-top:14px}
+  .gantt .row{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:14px;margin:7px 0;font-size:12.5px}
+  .gantt .lbl{color:var(--muted);font-family:'JetBrains Mono',monospace;text-align:right}
+  .gantt .bar{height:18px;border-radius:5px;background:linear-gradient(90deg,var(--teal-dim),var(--cyan));
+    display:flex;align-items:center;padding:0 8px;font:600 11px 'JetBrains Mono',monospace;color:var(--bg)}
+  .gantt .bar.warn{background:linear-gradient(90deg,#8a6a1f,var(--gold))}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:8px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Implementation Plan · CRA-469</div>
+    <h1>minAvailableSlots filter on the hearing slots search</h1>
+    <p class="sub">Add an optional <code>minAvailableSlots</code> query parameter to the hearing slots search. Courtscheduler applies it in SQL, so that results and pageCount count the filtered set. Listing forwards it unchanged. Without the parameter, neither service behaves differently. This plan was written after the code (branch <code>dev/CRA-469-min-available-slots</code> in both repos, based on <code>team/cct-1981</code>). The task states below are as verified on 2026-12-29.</p>
+    <div class="overall" style="--w:83%">
+      <div class="top"><span>Overall progress</span><b>83% · 15 of 18 tasks</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+  </header>
+
+  <!-- HERO: phase timeline -->
+  <div class="phase done">
+    <div class="pin">1</div>
+    <div class="card">
+      <div class="ph-head"><h3>Contract</h3><span class="tag d">Done</span><span class="tag t mono">both repos</span></div>
+      <div class="ph-desc">The new parameter is optional in both contracts, so existing callers are unaffected.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>Courtscheduler OpenAPI: <code>minAvailableSlots</code> (integer, optional) on <code>GET /hearingslots</code>, with its rules documented: 1 or more, takes precedence over <code>showOverbookedSlots</code>, ignored with the hearing-ids Accept</li>
+        <li class="x"><span class="box"></span>Listing RAML: <code>minAvailableSlots</code> (string, optional) on the hearing slots query, kept as a string so courtscheduler does all the validation</li>
+        <li class="x"><span class="box"></span><code>HearingSlotRequestParam</code> gains <code>Integer minAvailableSlots</code>, with a constructor that keeps the old signature for existing callers</li>
+      </ul>
+      <span class="milestone">Contract settled; listing can forward the parameter</span>
+    </div>
+  </div>
+
+  <div class="phase done">
+    <div class="pin">2</div>
+    <div class="card">
+      <div class="ph-head"><h3>Courtscheduler: validation and SQL filter</h3><span class="tag d">Done</span><span class="tag t mono">cpp-context-listing-courtscheduler</span></div>
+      <div class="ph-desc">A session qualifies when it is slot-based and either allows overbooking or has <code>max_slot − allocated ≥ minAvailableSlots</code>. Every <code>allocated_listings</code> row counts as taken, including unconfirmed holds, which matches the capacity check at booking time.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>Validation: plain decimal digits in <code>int</code> range, and 1 or more. Spring's binding would otherwise read "2 5" as 25 and "0x19" as hex. Every rejected format gets the same 400 message.</li>
+        <li class="x"><span class="box"></span>One SQL predicate, applied to the count, page and multi-day discovery queries; the parameter is bound only when sent</li>
+        <li class="x"><span class="box"></span><code>cs.id</code> as the final sort key on the filtered path, so pages never overlap or skip rows</li>
+        <li class="x"><span class="box"></span>Count and page read one snapshot (<code>REPEATABLE_READ</code>, read-only, called through the Spring proxy)</li>
+        <li class="x"><span class="box"></span><code>isSlotBased=false</code>, or a Crown search that needs whole duration-based days, returns an empty result</li>
+        <li class="x"><span class="box"></span>The in-memory overbooking filter is skipped on this path because the SQL has already applied capacity. The empty-page total is kept only on this path.</li>
+      </ul>
+      <span class="milestone">Unchanged when the parameter is absent</span>
+    </div>
+  </div>
+
+  <div class="phase done">
+    <div class="pin">3</div>
+    <div class="card">
+      <div class="ph-head"><h3>Listing: pass-through</h3><span class="tag d">Done</span><span class="tag t mono">cpp-context-listing</span></div>
+      <div class="ph-desc">Listing performs no validation of its own. It passes the value on and returns courtscheduler's answer.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span><code>QueryApiHearingSlotsResource</code> and <code>DefaultQueryApiHearingSlotsResource</code> take <code>minAvailableSlots</code> and add it to the forwarded parameters (the client encodes it)</li>
+        <li class="x"><span class="box"></span>Left out of the request when absent, so the request to courtscheduler is the same as before</li>
+        <li class="x"><span class="box"></span>A courtscheduler 400 is returned unchanged, without the notes lookup</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase active">
+    <div class="pin">4</div>
+    <div class="card">
+      <div class="ph-head"><h3>Tests, gate and PRs</h3><span class="tag now">In progress</span><span class="tag o mono">@team</span></div>
+      <div class="ph-desc">Each changed endpoint needs at least one integration test, and the IT suite must pass locally before the PRs are opened.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>Courtscheduler: unit tests, 13 Testcontainers repository tests, and the <code>HearingSlotMinAvailableSlotsIT</code> (12) and <code>HearingSlotsValidationIT</code> (15) integration tests all pass</li>
+        <li class="x"><span class="box"></span>Listing: <code>HearingSlotsIT</code> checks that the value is forwarded, that a 400 comes back unchanged, and that the parameter is left out of the request when absent</li>
+        <li class="x"><span class="box"></span>Listing: <code>mvn clean &amp;&amp; ./runIntegrationTests.sh</code> passes: 358 tests, 0 failures, 0 errors, 3 already-skipped (SPRDT-179, SPRDT-184), no flaky reruns</li>
+        <li class="doing"><span class="box"></span>Listing: raise <code>progression.version</code> to <code>17.104.327</code>, in its own commit. <code>enforce-moj-latest-interfaces</code> fails the build without it, because a newer <code>progression-query-api</code> RAML has been released. The change is made but not committed.</li>
+        <li><span class="box"></span>Confirm with the CRA-469 owner that unconfirmed holds should count as taken: the unfiltered search counts capacity differently (<code>totalBooked &lt; maxSlots</code>)</li>
+        <li><span class="box"></span>Push the listing branch and open both PRs against <code>team/cct-1981</code>. Each description should include the IT summary, a link to this plan and, for listing, the reason for the <code>progression</code> bump.</li>
+      </ul>
+      <div class="gantt">
+        <div class="row"><span class="lbl">courtscheduler</span><div class="bar" style="width:100%">green</div></div>
+        <div class="row"><span class="lbl">listing unit</span><div class="bar" style="width:100%">green</div></div>
+        <div class="row"><span class="lbl">listing IT</span><div class="bar" style="width:100%">green · 358 tests</div></div>
+      </div>
+      <span class="milestone">Both PRs ready for review</span>
+    </div>
+  </div>
+
+  <footer>CRA-469 · IMPLEMENTATION PLAN · RETROSPECTIVE EXPORT 2026-12-29 · V2 (TESTS GREEN) · cpp-context-listing + cpp-context-listing-courtscheduler</footer>
+</div>
+</body>
+</html>
